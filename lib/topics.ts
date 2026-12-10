@@ -1,0 +1,34 @@
+import type { Priority, ProjectType, Topic } from "./types";
+
+export const TYPE_LABEL: Record<ProjectType, string> = {
+  website: "Website", app: "App", design: "Logo / design", video: "Video", other: "Other project",
+};
+
+interface TopicInfo { label: string; priority: Priority; question: string; options?: string[] }
+
+export const TOPIC_INFO: Record<Topic, TopicInfo> = {
+  pages: { label: "Pages / sections", priority: "High", question: "Which pages or sections do you need (for example Home, About, Menu, Contact)?" },
+  features: { label: "Features / functions", priority: "High", question: "What must it be able to do (for example online ordering, contact form, login)?" },
+  content: { label: "Content (text, photos, logo)", priority: "Medium", question: "Who will provide the text, photos and logo, and by when?", options: ["I will provide everything", "You write it", "A mix of both", "Not sure"] },
+  design: { label: "Look and style", priority: "Medium", question: "What style do you want?", options: ["Minimal", "Bold", "Playful", "Match a site I will share", "Not sure"] },
+  deadline: { label: "Deadline", priority: "High", question: "What is the exact deadline date, and is it fixed?" },
+  budget: { label: "Budget", priority: "High", question: "What is your budget, even as a range?" },
+  hosting: { label: "Hosting and domain", priority: "Medium", question: "Do you already have a domain and hosting, or should they be set up?", options: ["I have both", "Need both", "Have a domain only", "Not sure"] },
+  platform: { label: "Platform / where it runs", priority: "Medium", question: "Where should it run or be published (Android, iPhone, web, a video platform)?", options: ["Android", "iPhone", "Web", "Not sure"] },
+  revisions: { label: "Revisions", priority: "Medium", question: "How many rounds of changes are included?", options: ["1 round", "2 rounds", "3 rounds", "Not sure"] },
+  done: { label: "Definition of done", priority: "High", question: "How will we both know the project is finished and accepted?" },
+  audience: { label: "Target audience", priority: "Low", question: "Who are the main users or customers?" },
+  deliverables: { label: "Final files / deliverables", priority: "High", question: "Which files or formats do you need delivered (for example PNG, SVG, PDF, MP4)?" },
+  other: { label: "Other details", priority: "Low", question: "Is there anything else we should know?" },
+};
+
+/** The decisions every request of this type should settle. */
+export const CHECKLISTS: Record<ProjectType, Topic[]> = {
+  website: ["pages", "features", "content", "design", "deadline", "budget", "hosting", "revisions", "done"],
+  app: ["features", "platform", "audience", "design", "deadline", "budget", "hosting", "revisions", "done"],
+  design: ["deliverables", "design", "content", "deadline", "budget", "revisions", "done"],
+  video: ["deliverables", "content", "design", "platform", "deadline", "budget", "revisions", "done"],
+  other: ["features", "content", "deadline", "budget", "revisions", "done"],
+};
+
+export const PRIORITY_ORDER: Record<Priority, number> = { High: 0, Medium: 1, Low: 2 };

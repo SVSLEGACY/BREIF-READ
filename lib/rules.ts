@@ -1,0 +1,72 @@
+import type { Item, ProjectType, Topic } from "./types";
+
+/** Starter list of vague words. Each one is flagged as Unclear with a quote. */
+interface VagueWord { re: RegExp; topic: Topic; why: string; meanings: string[] }
+
+export const VAGUE_WORDS: VagueWord[] = [
+  { re: /\bmodern\b/gi, topic: "design", why: "'Modern' means different things to different people.", meanings: ["Clean and minimal", "Bold and colourful", "Like a specific site I will share", "Not sure"] },
+  { re: /\bsimple\b/gi, topic: "features", why: "'Simple' does not say how many pages or features are expected.", meanings: ["One page", "A few pages, no logins", "Few features but polished", "Not sure"] },
+  { re: /\bclean\b/gi, topic: "design", why: "'Clean' is a style opinion, not a requirement.", meanings: ["Lots of white space", "Few colours", "Minimal text", "Not sure"] },
+  { re: /\b(quickly|quick|fast)\b/gi, topic: "deadline", why: "No date is given, so the speed is open to interpretation.", meanings: ["Within a week", "Within a month", "A fixed date I will share", "Not sure"] },
+  { re: /\bASAP\b/gi, topic: "deadline", why: "'ASAP' is not a date.", meanings: ["Within 3 days", "Within a week", "A fixed date I will share", "Not sure"] },
+  { re: /\b(soon|urgent|urgently)\b/gi, topic: "deadline", why: "No date is given.", meanings: ["Within a week", "Within a month", "A fixed date I will share", "Not sure"] },
+  { re: /\b(nice|good|great|beautiful|attractive)\b/gi, topic: "design", why: "This is an opinion, not a measurable requirement.", meanings: ["Similar to a site I will share", "Follows my brand colours", "Designer's choice", "Not sure"] },
+  { re: /\bprofessional\b/gi, topic: "design", why: "'Professional' depends on the industry and taste.", meanings: ["Corporate look", "Friendly but polished", "Like a specific competitor", "Not sure"] },
+  { re: /\buser-friendly\b/gi, topic: "features", why: "'User-friendly' is not testable without a goal.", meanings: ["Works well on phones", "Easy for older users", "Few clicks to finish a task", "Not sure"] },
+  { re: /\b(flexible|cheap|affordable|low[- ]cost)\b/gi, topic: "budget", why: "No amount is given.", meanings: ["A fixed amount I will share", "A range I will share", "Pay per phase", "Not sure"] },
+  { re: /\b(basic|minimal)\b/gi, topic: "features", why: "'Basic' does not say which features are included.", meanings: ["Only the listed features", "Core features only", "Not sure"] },
+  { re: /\b(etc\.?|and so on|and more)\b/gi, topic: "features", why: "The list is open-ended, so scope is unclear.", meanings: ["Only what is listed", "More items I will list", "Not sure"] },
+];
+
+/** Scan the request for vague words and return Unclear items with quotes. */
+export function scanVague(text: string): Omit<Item, "id">[] {
+  const found: Omit<Item, "id">[] = [];
+  for (const v of VAGUE_WORDS) {
+    v.re.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = v.re.exec(text)) !== null) {
+      found.push({
+        topic: v.topic, category: "decision", label: "unclear",
+        text: `Vague wording: "${m[0]}"`, quote: text.slice(m.index, m.index + m[0].length),
+        why: v.why, meanings: v.meanings, start: m.index, end: m.index + m[0].length,
+        source: "rules",
+      });
+    }
+  }
+  return found;
+}
+
+export function detectProjectType(text: string): ProjectType {
+  if (/\b(website|web site|landing page|web page|webpage|portfolio site|online store|e-?commerce)\b/i.test(text)) return "website";
+  if (/\b(mobile app|android app|ios app|app)\b/i.test(text)) return "app";
+  if (/\b(logo|branding|brand identity|poster|flyer|banner)\b/i.test(text)) return "design";
+  if (/\b(video|reel|animation|edit(ing)?)\b/i.test(text)) return "video";
+  return "other";
+}
+
+const MONTH = "(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|jun(e)?|jul(y)?|aug(ust)?|sep(t(ember)?)?|oct(ober)?|nov(ember)?|dec(ember)?)";
+const FEATURE_WORDS = /\b(online ordering|payments?|checkout|cart|login|sign[- ]?up|blog|contact form|gallery|booking|appointment|search|chat|newsletter|dashboard|admin panel|class timings?)\b/gi;
+
+/** Very small extractor used only when the AI model is unavailable. */
+export function fallbackExtract(text: string): Omit<Item, "id">[] {
+  const out: Omit<Item, "id">[] = [];
+  const add = (re: RegExp, topic: Topic, category: Item["category"], label: string) => {
+    re.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(text)) !== null) {
+      out.push({
+        topic, category, label: "confirmed", text: `${label}: ${m[0]}`, quote: m[0],
+        why: "Found by simple pattern matching.", start: m.index, end: m.index + m[0].length, source: "rules",
+      });
+      if (!re.global) break;
+    }
+  };
+  add(/\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten)[\s-]*pages?\b/gi, "pages", "deliverable", "Page count");
+  add(new RegExp(`\\b(\\d{1,2}(st|nd|rd|th)?\\s+(of\\s+)?${MONTH}(\\s+\\d{4})?|${MONTH}\\s+\\d{1,2}(st|nd|rd|th)?(,?\\s+\\d{4})?)\\b`, "gi"), "deadline", "date", "Date");
+  add(/\b(within|in)\s+\d+\s+(days?|weeks?|months?)\b/gi, "deadline", "date", "Timeframe");
+  add(/(₹|\b(?:rs\.?|inr|usd|eur)|\$|€)\s?\d[\d,]*(\.\d+)?\s?k?|\b\d[\d,]*\s?(rupees|dollars|usd|inr)\b/gi, "budget", "constraint", "Budget");
+  add(FEATURE_WORDS, "features", "feature", "Feature");
+  add(/\b(i|we)\s*(will|'ll|can)?\s*(provide|send|share|give)\s+(you\s+)?(the\s+)?(content|text|photos|images|logo|copy)\b/gi, "content", "responsibility", "Content owner");
+  add(/\b(domain|hosting)\b/gi, "hosting", "constraint", "Hosting");
+  return out;
+}

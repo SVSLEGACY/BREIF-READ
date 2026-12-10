@@ -1,0 +1,60 @@
+import { CHECKLISTS, TOPIC_INFO, TYPE_LABEL } from "./topics";
+import type { Analysis, Question } from "./types";
+
+export interface BriefField { key: string; label: string; value: string; note?: string }
+
+export const TBC = "To be confirmed";
+
+/**
+ * Builds the brief from CONFIRMED items only, using each item's exact quote.
+ * Everything else is printed as "To be confirmed". No model text is used here.
+ */
+export function buildBrief(a: Analysis): { fields: BriefField[]; checklist: string } {
+  const fields: BriefField[] = [];
+  for (const t of CHECKLISTS[a.projectType]) {
+    const confirmed = a.items.filter((i) => i.topic === t && i.label === "confirmed" && i.quote);
+    const unclear = a.items.filter((i) => i.topic === t && i.label === "unclear" && i.quote);
+    if (confirmed.length) {
+      fields.push({ key: t, label: TOPIC_INFO[t].label, value: [...new Set(confirmed.map((c) => c.quote!))].join("; ") });
+    } else {
+      fields.push({
+        key: t, label: TOPIC_INFO[t].label, value: TBC,
+        note: unclear.length ? `Client wrote: ${[...new Set(unclear.map((u) => `"${u.quote}"`))].join(", ")}` : undefined,
+      });
+    }
+  }
+  const covered = new Set(CHECKLISTS[a.projectType]);
+  const others = a.items.filter((i) => i.label === "confirmed" && i.quote && !covered.has(i.topic));
+  if (others.length) {
+    fields.push({ key: "other", label: "Other confirmed details", value: [...new Set(others.map((o) => o.quote!))].join("; ") });
+  }
+
+  const lines: string[] = [];
+  const seen = new Set<string>();
+  for (const i of a.items) {
+    if (i.label === "confirmed" && i.quote && (i.category === "deliverable" || i.category === "feature") && !seen.has(i.quote)) {
+      seen.add(i.quote);
+      lines.push(`[ ] ${i.quote}`);
+    }
+  }
+  for (const t of CHECKLISTS[a.projectType]) {
+    if (["pages", "features", "deliverables", "content"].includes(t)) {
+      const f = fields.find((x) => x.key === t);
+      if (f && f.value === TBC) lines.push(`[ ] ${TOPIC_INFO[t].label}: ${TBC}`);
+    }
+  }
+  return { fields, checklist: lines.join("\n") };
+}
+
+export function briefToText(a: Analysis, fields: BriefField[]): string {
+  const head = `PROJECT BRIEF (draft)\nProject type: ${TYPE_LABEL[a.projectType]}\n`;
+  return head + fields.map((f) => `${f.label}: ${f.value}`).join("\n");
+}
+
+export function questionsToText(qs: Question[]): string {
+  const lines = qs.map((q, i) => {
+    const opts = q.options?.length ? ` (Options: ${q.options.join(" / ")})` : "";
+    return `${i + 1}. [${q.priority}] ${q.question}${opts}`;
+  });
+  return `Questions to confirm before we start:\n${lines.join("\n")}`;
+}
