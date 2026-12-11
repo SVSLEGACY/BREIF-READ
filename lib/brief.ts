@@ -1,9 +1,14 @@
 import { CHECKLISTS, TOPIC_INFO, TYPE_LABEL } from "./topics";
-import type { Analysis, Question } from "./types";
+import type { Analysis, Item, Question } from "./types";
 
 export interface BriefField { key: string; label: string; value: string; note?: string }
 
 export const TBC = "To be confirmed";
+
+/** Exact quote, marked when it came from the client's reply rather than the original request. */
+function withSource(i: Item): string {
+  return i.origin === "reply" ? `${i.quote!} (client reply)` : i.quote!;
+}
 
 /**
  * Builds the brief from CONFIRMED items only, using each item's exact quote.
@@ -15,7 +20,7 @@ export function buildBrief(a: Analysis): { fields: BriefField[]; checklist: stri
     const confirmed = a.items.filter((i) => i.topic === t && i.label === "confirmed" && i.quote);
     const unclear = a.items.filter((i) => i.topic === t && i.label === "unclear" && i.quote);
     if (confirmed.length) {
-      fields.push({ key: t, label: TOPIC_INFO[t].label, value: [...new Set(confirmed.map((c) => c.quote!))].join("; ") });
+      fields.push({ key: t, label: TOPIC_INFO[t].label, value: [...new Set(confirmed.map(withSource))].join("; ") });
     } else {
       fields.push({
         key: t, label: TOPIC_INFO[t].label, value: TBC,
@@ -26,15 +31,15 @@ export function buildBrief(a: Analysis): { fields: BriefField[]; checklist: stri
   const covered = new Set(CHECKLISTS[a.projectType]);
   const others = a.items.filter((i) => i.label === "confirmed" && i.quote && !covered.has(i.topic));
   if (others.length) {
-    fields.push({ key: "other", label: "Other confirmed details", value: [...new Set(others.map((o) => o.quote!))].join("; ") });
+    fields.push({ key: "other", label: "Other confirmed details", value: [...new Set(others.map(withSource))].join("; ") });
   }
 
   const lines: string[] = [];
   const seen = new Set<string>();
   for (const i of a.items) {
-    if (i.label === "confirmed" && i.quote && (i.category === "deliverable" || i.category === "feature") && !seen.has(i.quote)) {
-      seen.add(i.quote);
-      lines.push(`[ ] ${i.quote}`);
+    if (i.label === "confirmed" && i.quote && (i.category === "deliverable" || i.category === "feature") && !seen.has(i.quote.toLowerCase())) {
+      seen.add(i.quote.toLowerCase());
+      lines.push(`[ ] ${withSource(i)}`);
     }
   }
   for (const t of CHECKLISTS[a.projectType]) {
