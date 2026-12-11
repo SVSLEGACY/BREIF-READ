@@ -4,6 +4,12 @@ import { buildBrief, TBC } from "../lib/brief";
 import { findQuote } from "../lib/verifyQuotes";
 import { scanVague } from "../lib/rules";
 import { SAMPLES } from "../lib/samples";
+import { computeFlags } from "../lib/contradictions";
+import { mergeReply } from "../lib/merge";
+import { briefToMarkdown, questionsAsChat, questionsAsEmail, scopeSummary } from "../lib/exports";
+import { computeRisk, computeScore } from "../lib/score";
+import { detectProjectType } from "../lib/rules";
+import { parseModelOutput, type Item } from "../lib/types";
 
 let passed = 0;
 async function t(name: string, fn: () => void | Promise<void>) {
@@ -130,6 +136,126 @@ async function t(name: string, fn: () => void | Promise<void>) {
       globalThis.fetch = realFetch;
       delete process.env.GEMINI_API_KEY;
     }
+  });
+
+
+  const mk = (over: Partial<Item>): Item => ({ id: "x", topic: "features", category: "feature", label: "confirmed", text: "t", why: "", source: "model", ...over });
+
+  await t("contradiction: 'simple' with many pages is flagged with real quotes", () => {
+    const text = "Need a simple website with 8 pages, a blog, a shop and a booking form";
+    const flags = computeFlags(text, [mk({ topic: "pages", category: "deliverable", quote: "8 pages" })]);
+    assert.equal(flags.length, 1);
+    assert.match(flags[0].message, /simple/);
+    for (const q of flags[0].quotes) assert.ok(text.includes(q), q);
+  });
+
+  await t("contradiction: ASAP with large scope, one-page vs many pages, style conflict, date vs ASAP", () => {
+    const feats = ["blog", "shop", "login", "chat", "search", "booking"].map((q, i) => mk({ id: "f" + i, quote: q }));
+    const t1 = "Need it ASAP with blog, shop, login, chat, search, booking";
+    assert.ok(computeFlags(t1, feats).some((f) => /scope looks large/.test(f.message)));
+    const t2 = "A one-page site, 5 pages in total";
+    assert.ok(computeFlags(t2, [mk({ topic: "pages", category: "deliverable", quote: "5 pages" })]).some((f) => /one-page/.test(f.message)));
+    assert.ok(computeFlags("Modern but also classic look", []).some((f) => /different directions/.test(f.message)));
+    const t4 = "Ready by 20 January, ASAP please";
+    const f4 = computeFlags(t4, [mk({ topic: "deadline", category: "date", quote: "20 January" })]);
+    assert.ok(f4.some((f) => f.severity === "info"));
+  });
+
+  await t("contradiction: no flags when the request is consistent", () => {
+    assert.deepEqual(computeFlags("Need a 3-page website, ready by 20 January", [mk({ topic: "pages", category: "deliverable", quote: "3-page" })]), []);
+  });
+
+  await t("risk: more open key decisions means higher risk", async () => {
+    const vague = await analyse("Build a modern website quickly");
+    assert.equal(computeRisk(vague).level, "High");
+    const detailed = await analyse(SAMPLES[2].text);
+    assert.notEqual(computeRisk(detailed).level, "High");
+    const withAnswers = computeScore(vague.items, vague.projectType, ["pages", "features", "deadline", "budget", "done"]);
+    assert.equal(withAnswers.ready, true);
+  });
+
+  await t("merge: client reply settles topics, removes answered questions, quotes the reply", async () => {
+    const request = "Need a modern website for my bakery. Want it ASAP.";
+    const base = await analyse(request, "auto", async () => { throw new Error("no"); });
+    const reply = "Thanks! Deadline is 20 January and budget is Rs 25,000. Minimal style.";
+    const merged = await mergeReply(base, request, reply, async () => ({
+      projectType: "website",
+      items: [
+        { topic: "deadline", category: "date", label: "confirmed", text: "Deadline", quote: "20 January", why: "" },
+        { topic: "budget", category: "constraint", label: "confirmed", text: "Budget", quote: "Rs 25,000", why: "" },
+        { topic: "design", category: "decision", label: "confirmed", text: "Style", quote: "Minimal style", why: "" },
+        { topic: "pages", category: "deliverable", label: "confirmed", text: "Invented", quote: "ten pages", why: "" },
+      ],
+    }));
+    const r = merged.items.filter((i) => i.origin === "reply" && i.label === "confirmed");
+    assert.deepEqual(r.map((i) => i.quote), ["20 January", "Rs 25,000", "Minimal style"]); // invented one dropped
+    for (const i of r) assert.equal(reply.slice(i.start!, i.end!), i.quote);
+    assert.ok(!merged.items.some((i) => i.label === "missing" && (i.topic === "deadline" || i.topic === "budget")));
+    assert.ok(merged.items.filter((i) => i.topic === "deadline" && i.label === "unclear").every((i) => i.resolved));
+    assert.ok(!merged.questions.some((q) => q.topic === "deadline" || q.topic === "budget" || q.topic === "design"));
+    assert.ok(merged.score.settled > base.score.settled);
+    assert.equal(merged.dropped, base.dropped + 1);
+    assert.ok(merged.changes!.some((c) => c.includes("20 January")));
+    const brief = buildBrief(merged);
+    assert.equal(brief.fields.find((f) => f.key === "deadline")!.value, "20 January (client reply)");
+    assert.equal(brief.fields.find((f) => f.key === "pages")!.value, TBC);
+  });
+
+  await t("merge: works from the original analysis each time and without a model", async () => {
+    const request = "Need a website ASAP";
+    const base = await analyse(request);
+    const m1 = await mergeReply(base, request, "Deadline 20 January, budget Rs 10,000");
+    const m2 = await mergeReply(base, request, "no idea yet");
+    assert.ok(m1.items.some((i) => i.origin === "reply" && i.topic === "deadline"));
+    assert.ok(m2.changes!.some((c) => /No answers/.test(c)));
+    assert.equal(m2.score.settled, base.score.settled);
+    assert.ok(m1.notice);
+  });
+
+  await t("exports: email, chat, markdown and scope summary use only real values", async () => {
+    const a = await analyse(SAMPLES[1].text);
+    const { fields, checklist } = buildBrief(a);
+    const open = a.questions.slice(0, 3);
+    const email = questionsAsEmail(a, open);
+    assert.ok(email.startsWith("Subject: A few quick questions"));
+    assert.ok(email.includes(`1. ${open[0].question}`));
+    assert.ok(questionsAsChat(open).includes(`1) ${open[0].question}`));
+    const md = briefToMarkdown(a, fields, checklist, open);
+    assert.ok(md.includes("# Project brief (draft)") && md.includes("To be confirmed"));
+    const scope = scopeSummary(a, fields);
+    assert.ok(scope.includes("online ordering") && scope.includes("Not settled yet (not included in any estimate)"));
+    assert.ok(!scope.includes("modern"));
+  });
+
+  await t("project types: online store and portfolio are detected with their own checklists", async () => {
+    assert.equal(detectProjectType("I want to sell my products online with an online store"), "ecommerce");
+    assert.equal(detectProjectType("Need a portfolio website for my photography"), "portfolio");
+    assert.equal(detectProjectType("Need a website for my bakery"), "website");
+    const a = await analyse("Online store for 50 products, pay by UPI, ready by 20 January");
+    assert.equal(a.projectType, "ecommerce");
+    assert.ok(a.items.some((i) => i.topic === "payments" && i.label === "confirmed"));
+    assert.ok(a.items.some((i) => i.topic === "products" && i.label === "confirmed"));
+  });
+
+  await t("model parsing: one bad item is skipped, the rest are kept", () => {
+    const out = parseModelOutput({ projectType: "website", items: [
+      { topic: "pages", category: "deliverable", label: "confirmed", text: "ok", quote: "5 pages", why: "" },
+      { nonsense: true },
+      { topic: "weird", category: "weird", label: "confirmed", text: "x", quote: "y" },
+    ] });
+    assert.equal(out.items.length, 2);
+    assert.equal(out.skipped, 1);
+    assert.equal(out.items[1].topic, "other");
+  });
+
+  await t("quote check ignores punctuation the model adds at the edges", () => {
+    assert.ok(findQuote("Budget is Rs 25,000 only", "\"Rs 25,000.\""));
+    assert.equal(findQuote("Budget is Rs 25,000 only", "Rs 35,000"), null);
+  });
+
+  await t("Hinglish and Devanagari vague words are flagged", () => {
+    const w = scanVague("Mujhe jaldi chahiye, sasta ho. मुझे जल्दी चाहिए").map((x) => x.quote);
+    assert.deepEqual(w, ["jaldi", "sasta", "जल्दी"]);
   });
 
   console.log(`\n${passed} tests passed`);
