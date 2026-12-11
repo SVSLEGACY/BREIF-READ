@@ -19,7 +19,7 @@ export default function CopyButton({ getText, label }: { getText: () => string; 
     setTimeout(() => setDone(false), 1500);
   }
   return (
-    <button onClick={copy} className="rounded bg-black px-3 py-1.5 text-xs font-bold text-white hover:bg-gray-800">
+    <button onClick={copy} className="rounded bg-black px-3 py-1.5 text-xs font-bold text-white hover:bg-gray-800 print:hidden">
       {done ? "Copied" : label}
     </button>
   );

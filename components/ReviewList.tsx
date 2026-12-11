@@ -28,14 +28,20 @@ export default function ReviewList({
                   <li key={i.id}>
                     <button
                       onClick={() => onSelect(i.id)}
-                      className={`w-full rounded border px-2 py-1.5 text-left text-sm ${active ? "border-black bg-gray-100" : "border-gray-300 bg-white"}`}
+                      className={`w-full rounded border px-2 py-1.5 text-left text-sm ${active ? "border-black bg-gray-100" : "border-gray-300 bg-white"} ${i.resolved ? "opacity-60" : ""}`}
                     >
                       <span className={`mr-2 inline-block rounded border px-1.5 text-[11px] font-bold ${STYLE[i.label].chip}`}>
                         {STYLE[i.label].title}
                       </span>
-                      {i.text}
-                      {i.quote && <span className="block text-xs italic text-gray-600">&ldquo;{i.quote}&rdquo;</span>}
-                      {(active || i.label !== "confirmed") && i.why && (
+                      {i.origin === "reply" && (
+                        <span className="mr-2 inline-block rounded border border-black px-1.5 text-[11px] font-bold">Client reply</span>
+                      )}
+                      {i.resolved && (
+                        <span className="mr-2 inline-block rounded border border-gray-500 px-1.5 text-[11px] font-bold">Answered</span>
+                      )}
+                      <span className={i.resolved ? "line-through" : ""}>{i.text}</span>
+                      {i.quote && <span className="block break-words text-xs italic text-gray-600">&ldquo;{i.quote}&rdquo;</span>}
+                      {(active || i.label !== "confirmed") && i.why && !i.resolved && (
                         <span className="mt-0.5 block text-xs text-gray-700">{i.why}</span>
                       )}
                       {active && i.meanings && (
