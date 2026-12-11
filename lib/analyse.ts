@@ -1,14 +1,30 @@
-import { callGemini, ModelUnavailable } from "./gemini";
+import { computeFlags } from "./contradictions";
+import { callGemini, ModelUnavailable, type Mode } from "./gemini";
 import { detectProjectType, fallbackExtract, scanVague } from "./rules";
+import { computeScore } from "./score";
 import { CHECKLISTS, PRIORITY_ORDER, TOPIC_INFO } from "./topics";
-import {
-  type Analysis, type Item, type ModelOutput, type ProjectType, type Question, type Topic,
-} from "./types";
+import type { Analysis, Item, ModelOutput, ProjectType, Question, Topic } from "./types";
 import { findQuote } from "./verifyQuotes";
 
-export type ModelCaller = (request: string, hint: string) => Promise<ModelOutput>;
+export type ModelCaller = (text: string, hint: string, mode?: Mode) => Promise<ModelOutput>;
 
-type Draft = Omit<Item, "id">;
+export type Draft = Omit<Item, "id">;
+
+/** Verbatim quote check: keeps items whose quote is in `text`, returns how many were dropped. */
+export function verifyItems(text: string, items: ModelOutput["items"], origin?: "reply"): { kept: Draft[]; dropped: number } {
+  const kept: Draft[] = [];
+  let dropped = 0;
+  for (const m of items) {
+    const hit = findQuote(text, m.quote);
+    if (!hit) { dropped++; continue; }
+    kept.push({
+      topic: m.topic, category: m.category, label: m.label, text: m.text,
+      quote: hit.exact, why: m.why, start: hit.start, end: hit.end, source: "model",
+      ...(origin ? { origin } : {}),
+    });
+  }
+  return { kept, dropped };
+}
 
 export async function analyse(
   request: string,
@@ -22,16 +38,10 @@ export async function analyse(
   let projectType: ProjectType = hint === "auto" ? detectProjectType(request) : hint;
 
   try {
-    const out = await callModel(request, hint);
-    // Verbatim quote check: items whose quote is not in the request are removed.
-    for (const m of out.items) {
-      const hit = findQuote(request, m.quote);
-      if (!hit) { dropped++; continue; }
-      drafts.push({
-        topic: m.topic, category: m.category, label: m.label, text: m.text,
-        quote: hit.exact, why: m.why, start: hit.start, end: hit.end, source: "model",
-      });
-    }
+    const out = await callModel(request, hint, "request");
+    const v = verifyItems(request, out.items);
+    drafts = v.kept;
+    dropped = v.dropped;
     if (hint === "auto") projectType = out.projectType !== "other" ? out.projectType : detectProjectType(request);
   } catch (e) {
     usedFallback = true;
@@ -44,14 +54,9 @@ export async function analyse(
 
   // Vague words: add as Unclear unless the model already flagged the same words.
   for (const v of scanVague(request)) {
-    const dup = drafts.some(
-      (d) => d.label === "unclear" && d.start === v.start && d.end === v.end,
-    );
-    if (!dup) drafts.push(v);
-    else {
-      const d = drafts.find((x) => x.start === v.start && x.end === v.end && x.label === "unclear");
-      if (d && !d.meanings) d.meanings = v.meanings;
-    }
+    const d = drafts.find((x) => x.label === "unclear" && x.start === v.start && x.end === v.end);
+    if (!d) drafts.push(v);
+    else if (!d.meanings) d.meanings = v.meanings;
   }
 
   // Missing decisions: every checklist topic with no confirmed item.
@@ -62,7 +67,7 @@ export async function analyse(
     if (d.label === "confirmed") settledTopics.add(d.topic);
     if (d.label === "unclear") unclearTopics.add(d.topic);
   }
-  const missingTopics: Topic[] = [];
+  const unsettled: Topic[] = [];
   for (const t of checklist) {
     if (settledTopics.has(t)) continue;
     if (!unclearTopics.has(t)) {
@@ -71,23 +76,34 @@ export async function analyse(
         why: "Not stated in the request.", source: "rules",
       });
     }
-    missingTopics.push(t);
+    unsettled.push(t);
   }
 
-  // Order: items with positions by start, then missing ones in checklist order.
+  // Order: items with positions by start, then Missing ones in checklist order.
   const placed = drafts.filter((d) => d.start !== undefined).sort((a, b) => a.start! - b.start!);
   const missing = drafts.filter((d) => d.start === undefined);
   const items: Item[] = [...placed, ...missing].map((d, i) => ({ ...d, id: `i${i + 1}` }));
 
-  // Questions: one per vague word (deduped) and one per unsettled topic.
+  const questions = buildQuestions(items, unsettled);
+  const flags = computeFlags(request, items);
+
+  return {
+    projectType, items, questions, flags,
+    score: computeScore(items, projectType),
+    usedFallback, notice, dropped,
+  };
+}
+
+/** One question per distinct vague word, and one per unsettled topic. Max 10, High first. */
+function buildQuestions(items: Item[], unsettled: Topic[]): Question[] {
   const questions: Question[] = [];
-  const coveredByVague = new Set<Topic>();
-  const seenWords = new Set<string>();
+  const covered = new Set<Topic>();
+  const seen = new Set<string>();
   for (const it of items) {
     if (it.label !== "unclear" || !it.quote) continue;
     const key = it.quote.toLowerCase();
-    if (seenWords.has(key)) continue;
-    seenWords.add(key);
+    if (seen.has(key)) continue;
+    seen.add(key);
     const isDeadline = it.topic === "deadline";
     const isBudget = it.topic === "budget";
     questions.push({
@@ -100,28 +116,16 @@ export async function analyse(
         : `What do you mean by "${it.quote}"?`,
       options: it.meanings,
       itemId: it.id,
+      topic: it.topic,
     });
-    if (isDeadline || isBudget || it.topic === "design") coveredByVague.add(it.topic);
+    if (isDeadline || isBudget || it.topic === "design") covered.add(it.topic);
   }
-  for (const t of missingTopics) {
-    if (coveredByVague.has(t)) continue;
+  for (const t of unsettled) {
+    if (covered.has(t)) continue;
     const info = TOPIC_INFO[t];
     const it = items.find((x) => x.topic === t && x.label === "missing");
-    questions.push({
-      id: `q${questions.length + 1}`, priority: info.priority, question: info.question,
-      options: info.options, itemId: it?.id,
-    });
+    questions.push({ id: `q${questions.length + 1}`, priority: info.priority, question: info.question, options: info.options, itemId: it?.id, topic: t });
   }
   questions.sort((a, b) => PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority]);
-  const finalQs = questions.slice(0, 10).map((q, i) => ({ ...q, id: `q${i + 1}` }));
-
-  const settled = checklist.filter((t) => settledTopics.has(t)).length;
-  const highTopics = checklist.filter((t) => TOPIC_INFO[t].priority === "High");
-  const ready = highTopics.every((t) => settledTopics.has(t));
-
-  return {
-    projectType, items, questions: finalQs,
-    score: { settled, total: checklist.length, ready },
-    usedFallback, notice, dropped,
-  };
+  return questions.slice(0, 10).map((q, i) => ({ ...q, id: `q${i + 1}` }));
 }
