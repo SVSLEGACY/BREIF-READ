@@ -2,7 +2,7 @@
 import type { Item } from "@/lib/types";
 
 /**
- * Shows the original request with highlights. Overlapping quotes are handled by
+ * Shows the original text with highlights. Overlapping quotes are handled by
  * splitting the text at every boundary and colouring each piece by the shortest
  * (most specific) item that covers it.
  */
@@ -21,15 +21,14 @@ export default function HighlightedText({
     covering.sort((x, y) => (x.end! - x.start!) - (y.end! - y.start!));
     const primary = covering[0];
     const isActive = !!activeId && covering.some((c) => c.id === activeId);
-    let cls = "";
-    if (primary) {
-      cls = primary.label === "unclear" ? "bg-yellow-200" : "bg-green-200";
-      cls += " cursor-pointer rounded-sm";
-      if (isActive) cls += " ring-2 ring-black";
-    }
     pieces.push(
       primary ? (
-        <mark key={k} id={`mark-${primary.id}`} className={cls} onClick={() => onSelect(primary.id)}>
+        <mark
+          key={k}
+          id={`mark-${primary.id}`}
+          onClick={() => onSelect(primary.id)}
+          className={`cursor-pointer rounded-sm ${primary.label === "unclear" ? "mark-unclear" : "mark-confirmed"} ${isActive ? "ring-2 ring-black dark:ring-white" : ""}`}
+        >
           {text.slice(a, b)}
         </mark>
       ) : (

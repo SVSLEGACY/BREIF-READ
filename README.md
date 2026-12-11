@@ -4,11 +4,16 @@ Paste a vague client project request and get a draft brief: what is **Confirmed*
 
 Built for the TryHackingMe hackathon (Round 2). Team Legacy (solo): Soham Vishwanath Waingade.
 
-![Desktop screenshot](docs/screenshot-desktop.png)
+![Review step](docs/screenshot-desktop.png)
+![Send step](docs/screenshot-send.png)
+![Dark mode](docs/screenshot-dark.png)
 
 ## What it does
+Three simple steps: **1 Paste**, **2 Review**, **3 Send**. Light and dark themes (the switch is top right; your choice is remembered).
+
 - **Core:** paste request, review (Confirmed / Unclear / Missing with quotes), editable brief and checklist, prioritised questions, copy buttons, clarity score, sample requests, phone layout.
-- **Contradiction flags:** warns when the request pulls in different directions (for example "simple" with 8 pages, "ASAP" with a big scope, "modern" and "classic"). Every flag shows quotes from the text and can be dismissed.
+- **Missing and vague points** are shown as questions with tappable answers, so there is one list to work through.
+- **Contradiction flags** (shown on request): warns when the request pulls in different directions (for example "simple" with 8 pages, "ASAP" with a big scope, "modern" and "classic"). Every flag shows quotes from the text and can be dismissed.
 - **Clickable multiple-choice answers:** tap an answer under a question to fill it into the brief (marked as "Selected answer", not from the request). The clarity score updates.
 - **Answer-merge loop:** paste the client's reply. Answers found in it become Confirmed, quoted from the reply and verified word for word. Answered questions disappear and a "What changed" log is shown.
 - **Send-ready exports:** copy the open questions as an email or a chat message, copy a confirmed-only scope summary for quotes, download the brief as Markdown, or print / save as PDF.
@@ -33,7 +38,7 @@ npm run dev                    # http://localhost:3000
 npm test                       # 23 unit tests
 npm run typecheck && npm run build
 ```
-Browser tests (45+ checks, uses a mock model, no key needed): see `tests/e2e/README.md`.
+Browser tests (80+ checks, uses a mock model, no key needed): see `tests/e2e/README.md`.
 
 ## Environment variables
 | Name | Purpose |

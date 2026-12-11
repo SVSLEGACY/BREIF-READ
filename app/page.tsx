@@ -1,7 +1,9 @@
 "use client";
 import { useMemo, useState } from "react";
 import CopyButton from "@/components/CopyButton";
-import ExportBar from "@/components/ExportBar";
+import SendPanel from "@/components/SendPanel";
+import Stepper, { type Step } from "@/components/Stepper";
+import ThemeToggle from "@/components/ThemeToggle";
 import FlagsPanel from "@/components/FlagsPanel";
 import HighlightedText from "@/components/HighlightedText";
 import QuestionsPanel from "@/components/QuestionsPanel";
@@ -14,7 +16,6 @@ import { computeRisk, computeScore } from "@/lib/score";
 import { TYPE_LABEL } from "@/lib/topics";
 import type { Analysis, ProjectType, Question, Topic } from "@/lib/types";
 
-type Tab = "request" | "review" | "brief";
 const PICKED_NOTE = "Selected answer (not from the original request)";
 
 export default function Home() {
@@ -33,7 +34,8 @@ export default function Home() {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [dismissed, setDismissed] = useState<string[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>("review");
+  const [step, setStep] = useState<Step>(1);
+  const [showFlags, setShowFlags] = useState(false);
   const [sampleIdx, setSampleIdx] = useState(0);
   const [reply, setReply] = useState("");
   const [mergedReply, setMergedReply] = useState("");
@@ -74,7 +76,8 @@ export default function Home() {
       setReplyTopics([]);
       setMergeError("");
       setActiveId(null);
-      setTab("review");
+      setShowFlags(false);
+      setStep(2);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
     } finally {
@@ -154,111 +157,161 @@ export default function Home() {
   const risk = visible ? computeRisk(visible, answeredTopics) : null;
   const openQuestions = questions.filter((q) => !answers[q.id] || answers[q.id] === "Not sure");
 
-  const tabBtn = (t: Tab, label: string) => (
-    <button
-      onClick={() => setTab(t)}
-      className={`flex-1 border-b-2 px-2 py-2 text-sm font-bold ${tab === t ? "border-black" : "border-transparent text-gray-500"}`}
-    >
-      {label}
-    </button>
+  const labelFor = (q: Question): "missing" | "unclear" =>
+    analysis?.items.find((i) => i.id === q.itemId)?.label === "unclear" ? "unclear" : "missing";
+  const counts = analysis
+    ? {
+        confirmed: analysis.items.filter((i) => i.label === "confirmed").length,
+        unclear: analysis.items.filter((i) => i.label === "unclear" && !i.resolved).length,
+        missing: analysis.items.filter((i) => i.label === "missing").length,
+      }
+    : { confirmed: 0, unclear: 0, missing: 0 };
+  const riskStyle = {
+    Low: "border-green-700 bg-green-100 text-green-900 dark:border-green-500 dark:bg-green-950 dark:text-green-300",
+    Medium: "border-amber-700 bg-amber-100 text-amber-900 dark:border-amber-500 dark:bg-amber-950 dark:text-amber-300",
+    High: "border-red-700 bg-red-100 text-red-900 dark:border-red-500 dark:bg-red-950 dark:text-red-300",
+  };
+  const stepNav = (back: { label: string; to: Step }, next?: { label: string; to: Step }) => (
+    <div className="flex items-center justify-between gap-2 print:hidden">
+      <button onClick={() => setStep(back.to)} className="btn-ghost">{back.label}</button>
+      {next && <button onClick={() => setStep(next.to)} className="btn">{next.label}</button>}
+    </div>
   );
-  const show = (t: Tab) => (tab === t ? "block" : "hidden") + " lg:block print:block";
-  const riskStyle = { Low: "border-green-700 bg-green-100 text-green-900", Medium: "border-amber-700 bg-amber-100 text-amber-900", High: "border-red-700 bg-red-100 text-red-900" };
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-6">
-      <header className="mb-5">
-        <h1 className="text-2xl font-extrabold">BriefReady</h1>
-        <p className="text-sm text-gray-600 print:hidden">Paste a client request. See what is confirmed, what is unclear and what is missing.</p>
-        <p className="hidden text-sm print:block">Project brief (draft). Fields marked &ldquo;To be confirmed&rdquo; were not stated in the request.</p>
+    <main className="mx-auto max-w-5xl px-4 py-5">
+      <header className="mb-4 flex items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-extrabold">BriefReady</h1>
+          <p className="muted text-sm print:hidden">Turn a vague client request into a clear brief.</p>
+          <p className="hidden text-sm print:block">Project brief (draft). Fields marked &ldquo;To be confirmed&rdquo; were not stated in the request.</p>
+        </div>
+        <ThemeToggle />
       </header>
 
-      <section className="rounded-lg border border-gray-300 bg-white p-4 print:hidden">
-        <label htmlFor="request" className="mb-1 block text-sm font-bold">Paste a client request</label>
-        <textarea
-          id="request"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          rows={5}
-          maxLength={4000}
-          placeholder="Example: Hi, need a modern website for my bakery, simple, with online ordering. Want it ASAP. Budget is flexible."
-          className="w-full rounded border border-gray-400 p-2 text-sm"
-        />
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <label htmlFor="ptype" className="text-xs font-bold">Project type</label>
-          <select id="ptype" value={type} onChange={(e) => setType(e.target.value as ProjectType | "auto")} className="rounded border border-gray-400 p-1.5 text-sm">
-            <option value="auto">Auto-detect</option>
-            {Object.entries(TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-          </select>
-          <button onClick={loadSample} className="rounded border border-black px-3 py-1.5 text-sm font-bold">Try a sample request</button>
-          <button onClick={run} disabled={loading || text.trim().length < 5} className="rounded bg-black px-4 py-1.5 text-sm font-bold text-white disabled:opacity-40">
-            {loading ? "Analysing..." : "Analyse request"}
-          </button>
-        </div>
-        <p className="mt-2 text-xs text-gray-500">Your text is sent to an AI provider for analysis. Nothing is stored on our server.</p>
-        {loading && <p role="status" className="mt-2 text-xs text-gray-600">Reading the request. This can take up to 20 seconds.</p>}
-        {error && <p role="alert" className="mt-2 rounded bg-red-50 p-2 text-sm text-red-700">{error}</p>}
-      </section>
+      <Stepper step={step} unlocked={!!analysis} onGo={setStep} />
 
-      {!analysis && !loading && (
-        <p className="mt-6 text-center text-sm text-gray-500">Paste a request above, or click &ldquo;Try a sample request&rdquo;.</p>
+      {step === 1 && (
+        <section className="card" aria-label="Paste a request">
+          <label htmlFor="request" className="mb-1 block text-sm font-bold">Paste the client&rsquo;s request</label>
+          <textarea
+            id="request"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            rows={6}
+            maxLength={4000}
+            placeholder="Example: Hi, need a modern website for my bakery, simple, with online ordering. Want it ASAP. Budget is flexible."
+            className="field"
+          />
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <label htmlFor="ptype" className="text-xs font-bold">Project type</label>
+            <select id="ptype" value={type} onChange={(e) => setType(e.target.value as ProjectType | "auto")} className="field !w-auto">
+              <option value="auto">Auto-detect</option>
+              {Object.entries(TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button onClick={run} disabled={loading || text.trim().length < 5} className="btn">
+              {loading ? "Analysing..." : "Analyse request"}
+            </button>
+            <button onClick={loadSample} className="btn-ghost">Try a sample request</button>
+          </div>
+          <p className="muted mt-3 text-xs">Your text is sent to an AI provider for analysis. Nothing is stored on our server.</p>
+          {loading && <p role="status" className="muted mt-2 text-xs">Reading the request. This can take up to 20 seconds.</p>}
+          {error && <p role="alert" className="notice mt-2 bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300">{error}</p>}
+          {analysis && (
+            <p className="muted mt-3 text-xs">You already have results. <button onClick={() => setStep(2)} className="font-bold underline">Go back to the review</button></p>
+          )}
+        </section>
       )}
 
-      {analysis && visible && score && risk && (
-        <div className="mt-5">
-          {analysis.notice && <p className="mb-3 rounded bg-amber-50 p-2 text-sm text-amber-900">{analysis.notice}</p>}
+      {step === 2 && analysis && visible && score && risk && (
+        <div className="space-y-4">
+          {analysis.notice && <p className="notice bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-200">{analysis.notice}</p>}
           {analysis.dropped > 0 && (
-            <p className="mb-3 rounded bg-gray-100 p-2 text-xs text-gray-700">
+            <p className="notice bg-zinc-100 text-xs text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
               {analysis.dropped} item(s) from the AI were removed because their quote was not found in your text.
             </p>
           )}
-          <div className="mb-1 flex flex-wrap items-center gap-2 text-sm">
-            <span className="rounded bg-black px-2 py-1 text-xs font-bold text-white">{TYPE_LABEL[analysis.projectType]}</span>
-            <span className={`rounded border px-2 py-1 text-xs font-bold ${score.ready ? "border-green-700 bg-green-100 text-green-900" : "border-amber-700 bg-amber-100 text-amber-900"}`}>
-              Clarity: {score.settled} of {score.total} settled &ndash; {score.ready ? "Ready to start" : "Not ready yet"}
-            </span>
-            <span className={`rounded border px-2 py-1 text-xs font-bold ${riskStyle[risk.level]}`}>Scope risk: {risk.level}</span>
-          </div>
-          <p className="mb-3 text-xs text-gray-600" aria-label="Scope risk reason">{risk.reason}</p>
 
-          <div className="mb-3 flex border-b border-gray-300 lg:hidden print:hidden">
-            {tabBtn("request", "Request")}{tabBtn("review", "Review")}{tabBtn("brief", "Brief")}
-          </div>
+          <section className="card" aria-label="Summary">
+            <h2 className="mb-2 text-base font-extrabold">Here&rsquo;s what we found</h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="tag tag-plain !text-xs">{TYPE_LABEL[analysis.projectType]}</span>
+              <span className={`rounded border px-2 py-0.5 text-xs font-bold ${score.ready ? riskStyle.Low : riskStyle.Medium}`}>
+                Clarity: {score.settled} of {score.total} settled &ndash; {score.ready ? "Ready to start" : "Not ready yet"}
+              </span>
+              <span className={`rounded border px-2 py-0.5 text-xs font-bold ${riskStyle[risk.level]}`}>Scope risk: {risk.level}</span>
+            </div>
+            <p className="muted mt-1.5 text-xs" aria-label="Scope risk reason">{risk.reason}</p>
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs font-bold">
+              <span className="tag tag-confirmed">{counts.confirmed} confirmed</span>
+              <span className="tag tag-unclear">{counts.unclear} unclear</span>
+              <span className="tag tag-missing">{counts.missing} missing</span>
+              {visible.flags.length > 0 && (
+                <button onClick={() => setShowFlags(!showFlags)} className="ml-auto underline" aria-expanded={showFlags}>
+                  {showFlags ? "Hide conflicts" : `Show conflicts (${visible.flags.length})`}
+                </button>
+              )}
+            </div>
+            {showFlags && <div className="mt-3"><FlagsPanel flags={visible.flags} onDismiss={(id) => setDismissed([...dismissed, id])} /></div>}
+          </section>
 
-          <div className="grid min-w-0 gap-4 lg:grid-cols-3">
-            <section className={`min-w-0 rounded-lg border border-gray-300 bg-white p-3 ${show("request")}`}>
+          <div className="grid min-w-0 gap-4 md:grid-cols-2">
+            <section className="card min-w-0" aria-label="Original request">
               <h2 className="mb-2 text-sm font-extrabold">Original request</h2>
               <HighlightedText text={shownText} items={analysis.items.filter((i) => i.origin !== "reply")} activeId={activeId} onSelect={select} />
-              <p className="mt-3 text-xs text-gray-500 print:hidden">Green = confirmed. Yellow = unclear. Click a highlight to see why.</p>
+              <p className="muted mt-3 text-xs">Green = clearly stated. Yellow = vague. Tap a highlight to see why.</p>
             </section>
-
-            <section className={`min-w-0 rounded-lg border border-gray-300 bg-white p-3 ${show("review")}`}>
-              <h2 className="mb-2 text-sm font-extrabold">Review</h2>
-              <FlagsPanel flags={visible.flags} onDismiss={(id) => setDismissed([...dismissed, id])} />
+            <section className="card min-w-0" aria-label="What we found">
+              <h2 className="mb-2 text-sm font-extrabold">What we found</h2>
               <ReviewList items={analysis.items} activeId={activeId} onSelect={select} />
             </section>
+          </div>
 
-            <section className={`min-w-0 rounded-lg border border-gray-300 bg-white p-3 ${show("brief")}`}>
-              <div className="mb-2 flex items-center justify-between">
-                <h2 className="text-sm font-extrabold">Draft brief (editable)</h2>
+          <section className="card" aria-label="Still to decide">
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <h2 className="text-sm font-extrabold">Still to decide ({questions.length})</h2>
+              <CopyButton label="Copy questions" getText={() => questionsToText(openQuestions)} />
+            </div>
+            <p className="muted mb-3 text-xs">Missing or vague points, most important first. Tap an answer if you already know it.</p>
+            <QuestionsPanel
+              questions={questions}
+              answers={answers}
+              labelFor={labelFor}
+              onEdit={(idx, value) => setQuestions(questions.map((x, j) => (j === idx ? { ...x, question: value } : x)))}
+              onPick={pick}
+            />
+          </section>
+
+          {stepNav({ label: "Edit request", to: 1 }, { label: "Next: build the brief", to: 3 })}
+        </div>
+      )}
+
+      {step === 3 && analysis && (
+        <div className="space-y-4">
+          <div className="grid min-w-0 gap-4 lg:grid-cols-5">
+            <section className="card min-w-0 lg:col-span-3" aria-label="Draft brief">
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <h2 className="text-base font-extrabold">Your draft brief</h2>
                 <CopyButton label="Copy brief" getText={() => briefToText(analysis, fields)} />
               </div>
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 {fields.map((f, idx) => (
                   <div key={f.key}>
                     <label htmlFor={`f-${f.key}`} className="block text-xs font-bold">{f.label}</label>
                     <textarea
                       id={`f-${f.key}`}
                       value={f.value}
-                      rows={Math.max(1, Math.ceil(f.value.length / 42))}
+                      rows={Math.max(1, Math.ceil(f.value.length / 50))}
                       onChange={(e) => setFields(fields.map((x, j) => (j === idx ? { ...x, value: e.target.value } : x)))}
-                      className={`w-full resize-none rounded border border-gray-400 p-1.5 text-sm ${f.value === TBC ? "text-red-700" : ""}`}
+                      className={`field resize-none ${f.value === TBC ? "text-red-700 dark:text-red-400" : ""}`}
                     />
-                    {f.note && <p className="text-xs text-gray-500">{f.note}</p>}
+                    {f.note && <p className="muted text-xs">{f.note}</p>}
                   </div>
                 ))}
               </div>
-              <div className="mb-1 mt-4 flex items-center justify-between">
+              <div className="mb-1 mt-4 flex items-center justify-between gap-2">
                 <h3 className="text-sm font-extrabold">Deliverables checklist</h3>
                 <CopyButton label="Copy checklist" getText={() => `DELIVERABLES CHECKLIST\n${checklist}`} />
               </div>
@@ -267,38 +320,27 @@ export default function Home() {
                 value={checklist}
                 onChange={(e) => { setChecklist(e.target.value); setChecklistEdited(true); }}
                 rows={Math.max(3, checklist.split("\n").length)}
-                className="w-full rounded border border-gray-400 p-1.5 text-sm"
+                className="field"
               />
             </section>
-          </div>
 
-          <section className="mt-4 rounded-lg border border-gray-300 bg-white p-3">
-            <div className="mb-2 flex items-center justify-between">
-              <h2 className="text-sm font-extrabold">Questions for the client (most important first)</h2>
-              <CopyButton label="Copy questions" getText={() => questionsToText(openQuestions)} />
+            <div className="min-w-0 space-y-4 lg:col-span-2">
+              <SendPanel
+                openCount={openQuestions.length}
+                getEmail={() => questionsAsEmail(analysis, openQuestions)}
+                getChat={() => questionsAsChat(openQuestions)}
+                getScope={() => scopeSummary(analysis, fields)}
+                getMarkdown={() => briefToMarkdown(analysis, fields, checklist, openQuestions)}
+              />
+              <ReplyMerge
+                reply={reply} setReply={setReply} onMerge={merge} merging={merging} error={mergeError}
+                changes={analysis.changes ?? []} mergedReply={mergedReply}
+                replyItems={analysis.items.filter((i) => i.origin === "reply")}
+                activeId={activeId} onSelect={select}
+              />
             </div>
-            <p className="mb-2 text-xs text-gray-600 print:hidden">Tap an answer to fill it into the brief (for example when the client told you by phone).</p>
-            <QuestionsPanel
-              questions={questions}
-              answers={answers}
-              onEdit={(idx, value) => setQuestions(questions.map((x, j) => (j === idx ? { ...x, question: value } : x)))}
-              onPick={pick}
-            />
-          </section>
-
-          <ReplyMerge
-            reply={reply} setReply={setReply} onMerge={merge} merging={merging} error={mergeError}
-            changes={analysis.changes ?? []} mergedReply={mergedReply}
-            replyItems={analysis.items.filter((i) => i.origin === "reply")}
-            activeId={activeId} onSelect={select}
-          />
-
-          <ExportBar
-            getEmail={() => questionsAsEmail(analysis, openQuestions)}
-            getChat={() => questionsAsChat(openQuestions)}
-            getScope={() => scopeSummary(analysis, fields)}
-            getMarkdown={() => briefToMarkdown(analysis, fields, checklist, openQuestions)}
-          />
+          </div>
+          {stepNav({ label: "Back to review", to: 2 })}
         </div>
       )}
     </main>

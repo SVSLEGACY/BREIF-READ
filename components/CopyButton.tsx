@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 
-export default function CopyButton({ getText, label }: { getText: () => string; label: string }) {
+export default function CopyButton({ getText, label, ghost = false }: { getText: () => string; label: string; ghost?: boolean }) {
   const [done, setDone] = useState(false);
   async function copy() {
     const text = getText();
@@ -19,7 +19,7 @@ export default function CopyButton({ getText, label }: { getText: () => string; 
     setTimeout(() => setDone(false), 1500);
   }
   return (
-    <button onClick={copy} className="rounded bg-black px-3 py-1.5 text-xs font-bold text-white hover:bg-gray-800 print:hidden">
+    <button onClick={copy} className={`${ghost ? "btn-ghost" : "btn"} !px-3 !py-1.5 !text-xs`}>
       {done ? "Copied" : label}
     </button>
   );
