@@ -15,6 +15,13 @@ export const VAGUE_WORDS: VagueWord[] = [
   { re: /\buser-friendly\b/gi, topic: "features", why: "'User-friendly' is not testable without a goal.", meanings: ["Works well on phones", "Easy for older users", "Few clicks to finish a task", "Not sure"] },
   { re: /\b(flexible|cheap|affordable|low[- ]cost)\b/gi, topic: "budget", why: "No amount is given.", meanings: ["A fixed amount I will share", "A range I will share", "Pay per phase", "Not sure"] },
   { re: /\b(basic|minimal)\b/gi, topic: "features", why: "'Basic' does not say which features are included.", meanings: ["Only the listed features", "Core features only", "Not sure"] },
+  // Hinglish (Hindi written in English letters) and Devanagari
+  { re: /\b(jaldi|jldi|turant|fatafat)\b/gi, topic: "deadline", why: "'Jaldi' (quickly) is not a date.", meanings: ["Within 3 days", "Within a week", "A fixed date I will share", "Not sure"] },
+  { re: /\b(achha|accha|acha|badhiya|mast|zabardast)\b/gi, topic: "design", why: "This is an opinion about quality, not a measurable requirement.", meanings: ["Similar to a site I will share", "Follows my brand colours", "Designer's choice", "Not sure"] },
+  { re: /\b(sasta|sasti)\b/gi, topic: "budget", why: "'Sasta' (cheap) does not give an amount.", meanings: ["A fixed amount I will share", "A range I will share", "Not sure"] },
+  { re: /(?<![\p{L}\p{M}])(जल्दी|जल्द|तुरंत)(?![\p{L}\p{M}])/gu, topic: "deadline", why: "Quickly is not a date.", meanings: ["Within 3 days", "Within a week", "A fixed date I will share", "Not sure"] },
+  { re: /(?<![\p{L}\p{M}])(सस्ता|सस्ती)(?![\p{L}\p{M}])/gu, topic: "budget", why: "Cheap does not give an amount.", meanings: ["A fixed amount I will share", "A range I will share", "Not sure"] },
+  { re: /(?<![\p{L}\p{M}])(अच्छा|बढ़िया)(?![\p{L}\p{M}])/gu, topic: "design", why: "This is an opinion, not a requirement.", meanings: ["Similar to a site I will share", "Designer's choice", "Not sure"] },
   { re: /\b(etc\.?|and so on|and more)\b/gi, topic: "features", why: "The list is open-ended, so scope is unclear.", meanings: ["Only what is listed", "More items I will list", "Not sure"] },
 ];
 
@@ -37,7 +44,9 @@ export function scanVague(text: string): Omit<Item, "id">[] {
 }
 
 export function detectProjectType(text: string): ProjectType {
-  if (/\b(website|web site|landing page|web page|webpage|portfolio site|online store|e-?commerce)\b/i.test(text)) return "website";
+  if (/\b(online store|e-?commerce|webshop|web shop|shopify|sell(ing)? (my )?(products|items) online|online shop)\b/i.test(text)) return "ecommerce";
+  if (/\b(portfolio|personal (web)?site|resume site|cv site)\b/i.test(text)) return "portfolio";
+  if (/\b(website|web site|landing page|web page|webpage)\b/i.test(text)) return "website";
   if (/\b(mobile app|android app|ios app|app)\b/i.test(text)) return "app";
   if (/\b(logo|branding|brand identity|poster|flyer|banner)\b/i.test(text)) return "design";
   if (/\b(video|reel|animation|edit(ing)?)\b/i.test(text)) return "video";
@@ -68,5 +77,11 @@ export function fallbackExtract(text: string): Omit<Item, "id">[] {
   add(FEATURE_WORDS, "features", "feature", "Feature");
   add(/\b(i|we)\s*(will|'ll|can)?\s*(provide|send|share|give)\s+(you\s+)?(the\s+)?(content|text|photos|images|logo|copy)\b/gi, "content", "responsibility", "Content owner");
   add(/\b(domain|hosting)\b/gi, "hosting", "constraint", "Hosting");
+  add(/\b(kal|parso|aaj)\s+tak\b/gi, "deadline", "date", "Timeframe");
+  add(/\b(is|agle)\s+(hafte|mahine)\b/gi, "deadline", "date", "Timeframe");
+  add(/\b\d+(\.\d+)?\s?(k|hazaar|lakh|lac)\b/gi, "budget", "constraint", "Budget");
+  add(/\b(upi|razorpay|stripe|paypal|cash on delivery|cod|net banking|credit card|debit card|card payments?)\b/gi, "payments", "feature", "Payment method");
+  add(/\b\d+\+?\s*(products|items|skus)\b/gi, "products", "deliverable", "Catalogue size");
+
   return out;
 }

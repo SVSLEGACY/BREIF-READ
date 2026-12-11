@@ -2,14 +2,14 @@ import { z } from "zod";
 
 export const TOPICS = [
   "pages", "features", "content", "design", "deadline", "budget", "hosting",
-  "platform", "revisions", "done", "audience", "deliverables", "other",
+  "platform", "revisions", "done", "audience", "deliverables", "products", "payments", "other",
 ] as const;
 export type Topic = (typeof TOPICS)[number];
 
 export const CATEGORIES = ["deliverable", "feature", "constraint", "date", "responsibility", "decision"] as const;
 export type Category = (typeof CATEGORIES)[number];
 
-export const PROJECT_TYPES = ["website", "app", "design", "video", "other"] as const;
+export const PROJECT_TYPES = ["website", "ecommerce", "portfolio", "app", "design", "video", "other"] as const;
 export type ProjectType = (typeof PROJECT_TYPES)[number];
 
 export type Label = "confirmed" | "unclear" | "missing";
@@ -24,40 +24,77 @@ export const ModelItemSchema = z.object({
   quote: z.string().min(1).max(400),
   why: z.string().max(300).catch(""),
 });
-export const ModelOutputSchema = z.object({
-  projectType: z.enum(PROJECT_TYPES).catch("other"),
-  items: z.array(ModelItemSchema).max(40),
-});
-export type ModelOutput = z.infer<typeof ModelOutputSchema>;
+export type ModelItem = z.infer<typeof ModelItemSchema>;
 
-export interface Item {
-  id: string;
-  topic: Topic;
-  category: Category;
-  label: Label;
-  text: string;
-  quote?: string; // exact words from the request (confirmed and unclear only)
-  why: string;
-  meanings?: string[]; // what a vague word could mean
-  start?: number; // character offsets in the original request
-  end?: number;
-  source: "model" | "rules";
-}
-
-export interface Question {
-  id: string;
-  priority: Priority;
-  question: string;
-  options?: string[];
-  itemId?: string;
-}
-
-export interface Analysis {
+export interface ModelOutput {
   projectType: ProjectType;
-  items: Item[];
-  questions: Question[];
-  score: { settled: number; total: number; ready: boolean };
-  usedFallback: boolean;
-  notice?: string;
-  dropped: number; // model items removed because their quote was not found
+  items: ModelItem[];
+  skipped?: number; // items the model returned in a bad shape (ignored, not fatal)
 }
+
+/**
+ * Lenient parsing: one badly shaped item should not throw away the whole reply.
+ * The top level must still be an object with an items array.
+ */
+export function parseModelOutput(raw: unknown): ModelOutput {
+  const top = z.object({
+    projectType: z.enum(PROJECT_TYPES).catch("other"),
+    items: z.array(z.unknown()).max(80),
+  }).parse(raw);
+  const items: ModelItem[] = [];
+  let skipped = 0;
+  for (const it of top.items) {
+    const r = ModelItemSchema.safeParse(it);
+    if (r.success && items.length < 40) items.push(r.data);
+    else skipped++;
+  }
+  return { projectType: top.projectType, items, skipped };
+}
+
+export const ItemSchema = z.object({
+  id: z.string().max(20),
+  topic: z.enum(TOPICS),
+  category: z.enum(CATEGORIES),
+  label: z.enum(["confirmed", "unclear", "missing"]),
+  text: z.string().max(400),
+  quote: z.string().max(600).optional(),
+  why: z.string().max(500),
+  meanings: z.array(z.string().max(120)).max(10).optional(),
+  start: z.number().int().min(0).optional(),
+  end: z.number().int().min(0).optional(),
+  source: z.enum(["model", "rules"]),
+  origin: z.enum(["request", "reply"]).optional(),
+  resolved: z.boolean().optional(),
+});
+export type Item = z.infer<typeof ItemSchema>;
+
+export const QuestionSchema = z.object({
+  id: z.string().max(20),
+  priority: z.enum(["High", "Medium", "Low"]),
+  question: z.string().max(600),
+  options: z.array(z.string().max(120)).max(10).optional(),
+  itemId: z.string().max(20).optional(),
+  topic: z.enum(TOPICS).optional(),
+});
+export type Question = z.infer<typeof QuestionSchema>;
+
+export const FlagSchema = z.object({
+  id: z.string().max(20),
+  severity: z.enum(["warning", "info"]),
+  message: z.string().max(600),
+  quotes: z.array(z.string().max(300)).max(6),
+});
+export type Flag = z.infer<typeof FlagSchema>;
+
+export const AnalysisSchema = z.object({
+  projectType: z.enum(PROJECT_TYPES),
+  items: z.array(ItemSchema).max(120),
+  questions: z.array(QuestionSchema).max(30),
+  flags: z.array(FlagSchema).max(20),
+  score: z.object({ settled: z.number(), total: z.number(), ready: z.boolean() }),
+  usedFallback: z.boolean(),
+  notice: z.string().max(500).optional(),
+  dropped: z.number(),
+  changes: z.array(z.string().max(600)).max(40).optional(),
+});
+export type Analysis = z.infer<typeof AnalysisSchema>;

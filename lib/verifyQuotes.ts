@@ -30,7 +30,9 @@ export interface QuoteMatch { start: number; end: number; exact: string }
 
 export function findQuote(request: string, quote: string): QuoteMatch | null {
   const hay = normalizeWithMap(request);
-  const needle = normalizeWithMap(quote).out.trim();
+  // Models often add or drop surrounding punctuation; ignore that at the edges only.
+  const edge = /^[\s"'\u201C\u201D\u2018\u2019.,;:!?()\[\]\u2026\-\u2013\u2014]+|[\s"'\u201C\u201D\u2018\u2019.,;:!?()\[\]\u2026\-\u2013\u2014]+$/g;
+  const needle = normalizeWithMap(quote.replace(edge, "")).out.trim();
   if (needle.length < 2) return null;
   const idx = hay.out.indexOf(needle);
   if (idx === -1) return null;

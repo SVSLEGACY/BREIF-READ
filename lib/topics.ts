@@ -1,7 +1,8 @@
 import type { Priority, ProjectType, Topic } from "./types";
 
 export const TYPE_LABEL: Record<ProjectType, string> = {
-  website: "Website", app: "App", design: "Logo / design", video: "Video", other: "Other project",
+  website: "Website", ecommerce: "Online store", portfolio: "Portfolio site", app: "App",
+  design: "Logo / design", video: "Video", other: "Other project",
 };
 
 interface TopicInfo { label: string; priority: Priority; question: string; options?: string[] }
@@ -16,15 +17,19 @@ export const TOPIC_INFO: Record<Topic, TopicInfo> = {
   hosting: { label: "Hosting and domain", priority: "Medium", question: "Do you already have a domain and hosting, or should they be set up?", options: ["I have both", "Need both", "Have a domain only", "Not sure"] },
   platform: { label: "Platform / where it runs", priority: "Medium", question: "Where should it run or be published (Android, iPhone, web, a video platform)?", options: ["Android", "iPhone", "Web", "Not sure"] },
   revisions: { label: "Revisions", priority: "Medium", question: "How many rounds of changes are included?", options: ["1 round", "2 rounds", "3 rounds", "Not sure"] },
-  done: { label: "Definition of done", priority: "High", question: "How will we both know the project is finished and accepted?" },
+  done: { label: "Definition of done", priority: "High", question: "How will we both know the project is finished and accepted?", options: ["When I approve the final version", "When all listed features work", "Not sure"] },
   audience: { label: "Target audience", priority: "Low", question: "Who are the main users or customers?" },
   deliverables: { label: "Final files / deliverables", priority: "High", question: "Which files or formats do you need delivered (for example PNG, SVG, PDF, MP4)?" },
+  products: { label: "Products / catalogue", priority: "High", question: "Roughly how many products will be listed, and who supplies the photos and descriptions?" },
+  payments: { label: "Payment methods", priority: "High", question: "Which payment methods should customers be able to use?", options: ["UPI", "Cards", "Cash on delivery", "Not sure"] },
   other: { label: "Other details", priority: "Low", question: "Is there anything else we should know?" },
 };
 
 /** The decisions every request of this type should settle. */
 export const CHECKLISTS: Record<ProjectType, Topic[]> = {
   website: ["pages", "features", "content", "design", "deadline", "budget", "hosting", "revisions", "done"],
+  ecommerce: ["products", "payments", "features", "content", "design", "deadline", "budget", "hosting", "revisions", "done"],
+  portfolio: ["pages", "content", "design", "deadline", "budget", "hosting", "revisions", "done"],
   app: ["features", "platform", "audience", "design", "deadline", "budget", "hosting", "revisions", "done"],
   design: ["deliverables", "design", "content", "deadline", "budget", "revisions", "done"],
   video: ["deliverables", "content", "design", "platform", "deadline", "budget", "revisions", "done"],
