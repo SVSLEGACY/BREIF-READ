@@ -323,7 +323,7 @@ export default function Home() {
             <div className="flex flex-wrap items-center gap-2">
               <span className="tag tag-plain !text-xs">{TYPE_LABEL[analysis.projectType]}</span>
               <span className={`rounded border px-2 py-0.5 text-xs font-bold ${score.ready ? riskStyle.Low : riskStyle.Medium}`}>
-                Clarity: {score.settled} of {score.total} settled &ndash; {score.ready ? "Ready to start" : "Not ready yet"}
+                Clarity: {score.total > 0 ? Math.round((score.settled / score.total) * 100) : 0}% &ndash; {score.ready ? "Ready to start" : "Not ready yet"}
               </span>
               <span className={`rounded border px-2 py-0.5 text-xs font-bold ${riskStyle[risk.level]}`}>Scope risk: {risk.level}</span>
             </div>
@@ -338,6 +338,10 @@ export default function Home() {
                 </button>
               )}
             </div>
+            <p className="muted mt-2 text-xs">
+              <span className="font-bold text-green-700 dark:text-green-400">Green</span> = clearly stated.{" "}
+              <span className="font-bold text-yellow-600 dark:text-yellow-400">Yellow</span> = vague. Tap a highlight to see why.
+            </p>
             {showFlags && <div className="mt-3"><FlagsPanel flags={visible.flags} onDismiss={(id) => setDismissed([...dismissed, id])} /></div>}
           </section>
 
@@ -345,7 +349,6 @@ export default function Home() {
             <section className="card min-w-0" aria-label="Original request">
               <h2 className="mb-2 text-sm font-extrabold">Original request</h2>
               <HighlightedText text={shownText} items={analysis.items.filter((i) => i.origin !== "reply")} activeId={activeId} onSelect={select} />
-              <p className="muted mt-3 text-xs">Green = clearly stated. Yellow = vague. Tap a highlight to see why.</p>
             </section>
             <section className="card min-w-0" aria-label="Problems found">
               <h2 className="mb-2 text-sm font-extrabold">Problems found</h2>
