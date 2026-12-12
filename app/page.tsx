@@ -57,6 +57,39 @@ export default function Home() {
     setSampleIdx(sampleIdx + 1);
   }
 
+  function clearWorkspaceState() {
+    setChecklistEdited(false);
+    setAnswers({});
+    setTyped({});
+    setNotes({});
+    setAlsoTopics([]);
+    setApplyError("");
+    setApplyNotice("");
+    setDismissed([]);
+    setReply("");
+    setMergedReply("");
+    setReplyTopics([]);
+    setMergeError("");
+    setActiveId(null);
+    setShowFlags(false);
+  }
+
+  function startFresh() {
+    setText("");
+    setType("auto");
+    setError("");
+    setBase(null);
+    setAnalysis(null);
+    setShownText("");
+    setFields([]);
+    setBaseFields([]);
+    setChecklist("");
+    setQuestions([]);
+    clearWorkspaceState();
+    setStep(1);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   async function run() {
     setError("");
     setLoading(true);
@@ -76,21 +109,8 @@ export default function Home() {
       setFields(b.fields);
       setBaseFields(b.fields);
       setChecklist(b.checklist);
-      setChecklistEdited(false);
       setQuestions(a.questions);
-      setAnswers({});
-      setTyped({});
-      setNotes({});
-      setAlsoTopics([]);
-      setApplyError("");
-      setApplyNotice("");
-      setDismissed([]);
-      setReply("");
-      setMergedReply("");
-      setReplyTopics([]);
-      setMergeError("");
-      setActiveId(null);
-      setShowFlags(false);
+      clearWorkspaceState();
       setStep(2);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
@@ -443,7 +463,10 @@ export default function Home() {
               />
             </div>
           </div>
-          {stepNav({ label: "Back to clarify", to: 3 })}
+          <div className="flex items-center justify-between gap-2 print:hidden">
+            <button onClick={() => setStep(3)} className="btn-ghost">Back to clarify</button>
+            <button onClick={startFresh} className="btn">New request</button>
+          </div>
         </div>
       )}
     </main>
