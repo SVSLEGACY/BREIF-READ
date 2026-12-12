@@ -279,11 +279,11 @@ export default function Home() {
   );
 
   return (
-    <main className="mx-auto max-w-5xl px-4 py-5">
-      <header className="mb-4 flex items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold">BriefReady</h1>
-          <p className="muted text-sm print:hidden">Turn a vague client request into a clear brief.</p>
+    <main className="mx-auto max-w-7xl px-4 py-3 sm:px-6">
+      <header className="mb-2.5 flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-baseline gap-x-3">
+          <h1 className="text-xl font-extrabold sm:text-2xl">BriefReady</h1>
+          <p className="muted text-xs sm:text-sm print:hidden">Turn a vague client request into a clear brief.</p>
           <p className="hidden text-sm print:block">Project brief (draft). Fields marked &ldquo;To be confirmed&rdquo; were not stated in the request.</p>
         </div>
         <ThemeToggle />
@@ -292,40 +292,42 @@ export default function Home() {
       <Stepper step={step} unlocked={!!analysis} onGo={setStep} />
 
       {step === 1 && (
-        <section className="card" aria-label="Paste a request">
-          <label htmlFor="request" className="mb-1 block text-sm font-bold">Paste the client&rsquo;s request</label>
+        <section className="card mx-auto max-w-4xl" aria-label="Paste a request">
+          <label htmlFor="request" className="mb-1.5 block text-sm font-bold">Paste the client&rsquo;s request</label>
           <textarea
             id="request"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            rows={6}
+            rows={7}
             maxLength={4000}
             placeholder="Example: Hi, need a modern website for my bakery, simple, with online ordering. Want it ASAP. Budget is flexible."
             className="field"
           />
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <label htmlFor="ptype" className="text-xs font-bold">Project type</label>
-            <select id="ptype" value={type} onChange={(e) => setType(e.target.value as ProjectType | "auto")} className="field !w-auto">
-              <option value="auto">Auto-detect</option>
-              {Object.entries(TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </select>
-          </div>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <button onClick={loadSample} className="btn-ghost">Try a sample request</button>
-            <button onClick={run} disabled={loading || text.trim().length < 5} className="btn">
-              {loading ? "Analysing..." : "Analyse request"}
-            </button>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <label htmlFor="ptype" className="text-xs font-bold">Project type</label>
+              <select id="ptype" value={type} onChange={(e) => setType(e.target.value as ProjectType | "auto")} className="field !w-auto">
+                <option value="auto">Auto-detect</option>
+                {Object.entries(TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button onClick={loadSample} className="btn-ghost">Try a sample request</button>
+              <button onClick={run} disabled={loading || text.trim().length < 5} className="btn">
+                {loading ? "Analysing..." : "Analyse request"}
+              </button>
+            </div>
           </div>
           {loading && <p role="status" className="muted mt-2 text-xs">Reading the request. This can take up to 20 seconds.</p>}
           {error && <p role="alert" className="notice mt-2 bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300">{error}</p>}
           {analysis && (
-            <p className="muted mt-3 text-xs">You already have results. <button onClick={() => setStep(2)} className="font-bold underline">Go back to the review</button></p>
+            <p className="muted mt-2.5 text-xs">You already have results. <button onClick={() => setStep(2)} className="font-bold underline">Go back to the review</button></p>
           )}
         </section>
       )}
 
       {step === 2 && analysis && visible && score && risk && (
-        <div className="space-y-4">
+        <div className="space-y-3">
           {analysis.notice && <p className="notice bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-200">{analysis.notice}</p>}
           {analysis.dropped > 0 && (
             <p className="notice bg-zinc-100 text-xs text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
@@ -334,40 +336,44 @@ export default function Home() {
           )}
 
           <section className="card" aria-label="Summary">
-            <h2 className="mb-2 text-base font-extrabold">Here&rsquo;s what needs fixing</h2>
             <div className="flex flex-wrap items-center gap-2">
+              <h2 className="mr-1 text-sm font-extrabold sm:text-base">Here&rsquo;s what needs fixing</h2>
               <span className="tag tag-plain !px-2 !py-0.5 !text-xs">{TYPE_LABEL[analysis.projectType]}</span>
               <span className="tag tag-plain !px-2 !py-0.5 !text-xs">
                 Clarity: {score.total > 0 ? Math.round((score.settled / score.total) * 100) : 0}% &ndash; {score.ready ? "Ready to start" : "Not ready yet"}
               </span>
               <span className="tag tag-plain !px-2 !py-0.5 !text-xs">Scope risk: {risk.level}</span>
-            </div>
-            <p className="muted mt-1.5 text-xs" aria-label="Scope risk reason">{risk.reason}</p>
-            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs font-bold">
-              <span className="tag tag-unclear">{counts.unclear} unclear</span>
-              <span className="tag tag-missing">{counts.missing} missing</span>
-              <span className="tag tag-confirmed">{counts.confirmed} already clear</span>
               {visible.flags.length > 0 && (
-                <button onClick={() => setShowFlags(!showFlags)} className="ml-auto underline" aria-expanded={showFlags}>
+                <button onClick={() => setShowFlags(!showFlags)} className="ml-auto text-xs font-bold underline" aria-expanded={showFlags}>
                   {showFlags ? "Hide conflicts" : `Show conflicts (${visible.flags.length})`}
                 </button>
               )}
             </div>
-            <p className="muted mt-2 text-xs">
-              <span className="font-bold text-green-700 dark:text-green-400">Green</span> = clearly stated.{" "}
-              <span className="font-bold text-yellow-600 dark:text-yellow-400">Yellow</span> = vague. Tap a highlight to see why.
-            </p>
-            {showFlags && <div className="mt-3"><FlagsPanel flags={visible.flags} onDismiss={(id) => setDismissed([...dismissed, id])} /></div>}
+            <p className="muted mt-1 text-xs" aria-label="Scope risk reason">{risk.reason}</p>
+            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+              <span className="tag tag-unclear">{counts.unclear} unclear</span>
+              <span className="tag tag-missing">{counts.missing} missing</span>
+              <span className="tag tag-confirmed">{counts.confirmed} already clear</span>
+              <span className="muted sm:ml-auto">
+                <span className="font-bold text-green-700 dark:text-green-400">Green</span> = clearly stated.{" "}
+                <span className="font-bold text-yellow-600 dark:text-yellow-400">Yellow</span> = vague. Tap a highlight to see why.
+              </span>
+            </div>
+            {showFlags && <div className="mt-2.5"><FlagsPanel flags={visible.flags} onDismiss={(id) => setDismissed([...dismissed, id])} /></div>}
           </section>
 
-          <div className="grid min-w-0 gap-4 md:grid-cols-2">
-            <section className="card min-w-0" aria-label="Original request">
-              <h2 className="mb-2 text-sm font-extrabold">Original request</h2>
-              <HighlightedText text={shownText} items={analysis.items.filter((i) => i.origin !== "reply")} activeId={activeId} onSelect={select} />
+          <div className="grid min-w-0 gap-3 lg:grid-cols-12">
+            <section className="card flex min-w-0 flex-col lg:col-span-5 lg:h-[calc(100vh-270px)] lg:min-h-[300px]" aria-label="Original request">
+              <h2 className="mb-2 shrink-0 text-sm font-extrabold">Original request</h2>
+              <div className="min-h-0 flex-1 lg:overflow-y-auto lg:pr-1">
+                <HighlightedText text={shownText} items={analysis.items.filter((i) => i.origin !== "reply")} activeId={activeId} onSelect={select} />
+              </div>
             </section>
-            <section className="card min-w-0" aria-label="Problems found">
-              <h2 className="mb-2 text-sm font-extrabold">Problems found</h2>
-              <ReviewList items={analysis.items} activeId={activeId} onSelect={select} />
+            <section className="card flex min-w-0 flex-col lg:col-span-7 lg:h-[calc(100vh-270px)] lg:min-h-[300px]" aria-label="Problems found">
+              <h2 className="mb-2 shrink-0 text-sm font-extrabold">Problems found</h2>
+              <div className="min-h-0 flex-1 lg:overflow-y-auto lg:pr-1">
+                <ReviewList items={analysis.items} activeId={activeId} onSelect={select} />
+              </div>
             </section>
           </div>
 
@@ -376,25 +382,29 @@ export default function Home() {
       )}
 
       {step === 3 && analysis && (
-        <div className="space-y-4">
-          <div className="grid min-w-0 gap-4 lg:grid-cols-3">
-            <section className="card min-w-0 lg:col-span-2" aria-label="Still to decide">
-              <h2 className="text-base font-extrabold">Let&rsquo;s clear it up ({questions.length})</h2>
-              <p className="muted mb-3 text-xs">Most important first. Tap an answer, or type it in your own words and we&rsquo;ll tidy it up.</p>
-              {applyError && <p role="alert" className="notice mb-2 bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300">{applyError}</p>}
-              {applyNotice && <p className="notice mb-2 bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-200">{applyNotice}</p>}
-              <QuestionsPanel
-                questions={questions}
-                answers={answers}
-                typed={typed}
-                notes={notes}
-                labelFor={labelFor}
-                onEdit={(idx, value) => setQuestions(questions.map((x, j) => (j === idx ? { ...x, question: value } : x)))}
-                onPick={pick}
-                onType={typeAnswer}
-                onClear={clearAnswer}
-              />
-              <div className="mt-3 flex flex-wrap items-center gap-2">
+        <div className="space-y-3">
+          <div className="grid min-w-0 gap-3 lg:grid-cols-12">
+            <section className="card flex min-w-0 flex-col lg:col-span-8 lg:h-[calc(100vh-170px)] lg:min-h-[380px]" aria-label="Still to decide">
+              <div className="mb-2 shrink-0">
+                <h2 className="text-base font-extrabold">Let&rsquo;s clear it up ({questions.length})</h2>
+                <p className="muted text-xs">Most important first. Tap an answer, or type it in your own words and we&rsquo;ll tidy it up.</p>
+                {applyError && <p role="alert" className="notice mt-2 bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300">{applyError}</p>}
+                {applyNotice && <p className="notice mt-2 bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-200">{applyNotice}</p>}
+              </div>
+              <div className="min-h-0 flex-1 lg:overflow-y-auto lg:pr-1">
+                <QuestionsPanel
+                  questions={questions}
+                  answers={answers}
+                  typed={typed}
+                  notes={notes}
+                  labelFor={labelFor}
+                  onEdit={(idx, value) => setQuestions(questions.map((x, j) => (j === idx ? { ...x, question: value } : x)))}
+                  onPick={pick}
+                  onType={typeAnswer}
+                  onClear={clearAnswer}
+                />
+              </div>
+              <div className="mt-2.5 flex shrink-0 flex-wrap items-center gap-2 border-t border-zinc-200 pt-2.5 dark:border-zinc-800">
                 <button onClick={applyTyped} disabled={applying || !questions.some((q) => (typed[q.id] ?? "").trim())} className="btn">
                   {applying ? "Tidying..." : "Use my typed answers"}
                 </button>
@@ -402,7 +412,7 @@ export default function Home() {
               </div>
             </section>
 
-            <div className="min-w-0 space-y-4">
+            <div className="min-w-0 space-y-3 lg:col-span-4 lg:max-h-[calc(100vh-170px)] lg:overflow-y-auto lg:pr-1">
               <AskClient
                 openCount={openQuestions.length}
                 getEmail={() => questionsAsEmail(analysis, openQuestions)}
@@ -421,46 +431,55 @@ export default function Home() {
       )}
 
       {step === 4 && analysis && (
-        <div className="space-y-4">
-          <BeforeAfter before={shownText} after={finalMessage(analysis, fields)} />
-          <div className="grid min-w-0 gap-4 lg:grid-cols-5">
-            <section className="card min-w-0 lg:col-span-3" aria-label="Draft brief">
-              <div className="mb-3 flex items-center justify-between gap-2">
+        <div className="space-y-3">
+          <div className="grid min-w-0 gap-3 lg:grid-cols-12 print:block">
+            <section className="card flex min-w-0 flex-col lg:col-span-7 lg:h-[calc(100vh-170px)] lg:min-h-[380px] print:h-auto print:overflow-visible" aria-label="Draft brief">
+              <div className="mb-2.5 flex shrink-0 items-center justify-between gap-2">
                 <h2 className="text-base font-extrabold">Your draft brief</h2>
                 <CopyButton label="Copy brief" getText={() => briefToText(analysis, fields)} />
               </div>
-              <div className="space-y-2.5">
-                {fields.map((f, idx) => (
-                  <div key={f.key}>
-                    <label htmlFor={`f-${f.key}`} className="block text-xs font-bold">{f.label}</label>
-                    <textarea
-                      id={`f-${f.key}`}
-                      value={f.value}
-                      rows={Math.max(1, Math.ceil(f.value.length / 50))}
-                      onChange={(e) => setFields(fields.map((x, j) => (j === idx ? { ...x, value: e.target.value } : x)))}
-                      className={`field resize-none ${f.value === TBC ? "text-red-700 dark:text-red-400" : ""}`}
-                    />
-                    {f.note && <p className="muted text-xs">{f.note}</p>}
+              <div className="min-h-0 flex-1 space-y-3 lg:overflow-y-auto lg:pr-1 print:overflow-visible">
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {fields.map((f, idx) => (
+                    <div key={f.key}>
+                      <label htmlFor={`f-${f.key}`} className="block text-xs font-bold">{f.label}</label>
+                      <textarea
+                        id={`f-${f.key}`}
+                        value={f.value}
+                        rows={Math.max(1, Math.ceil(f.value.length / 36))}
+                        onChange={(e) => setFields(fields.map((x, j) => (j === idx ? { ...x, value: e.target.value } : x)))}
+                        className={`field resize-none ${f.value === TBC ? "text-red-700 dark:text-red-400" : ""}`}
+                      />
+                      {f.note && <p className="muted text-[11px]">{f.note}</p>}
+                    </div>
+                  ))}
+                </div>
+                <div>
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-extrabold">Deliverables checklist</h3>
+                    <CopyButton label="Copy checklist" getText={() => `DELIVERABLES CHECKLIST\n${checklist}`} />
                   </div>
-                ))}
+                  <textarea
+                    aria-label="Deliverables checklist"
+                    value={checklist}
+                    onChange={(e) => { setChecklist(e.target.value); setChecklistEdited(true); }}
+                    rows={Math.max(3, checklist.split("\n").length)}
+                    className="field"
+                  />
+                </div>
               </div>
-              <div className="mb-1 mt-4 flex items-center justify-between gap-2">
-                <h3 className="text-sm font-extrabold">Deliverables checklist</h3>
-                <CopyButton label="Copy checklist" getText={() => `DELIVERABLES CHECKLIST\n${checklist}`} />
-              </div>
-              <textarea
-                aria-label="Deliverables checklist"
-                value={checklist}
-                onChange={(e) => { setChecklist(e.target.value); setChecklistEdited(true); }}
-                rows={Math.max(3, checklist.split("\n").length)}
-                className="field"
-              />
             </section>
-            <div className="min-w-0 space-y-4 lg:col-span-2">
-              <ExportPanel
-                getScope={() => scopeSummary(analysis, fields)}
-                getMarkdown={() => briefToMarkdown(analysis, fields, checklist, openQuestions)}
-              />
+
+            <div className="flex min-w-0 flex-col gap-3 lg:col-span-5 lg:h-[calc(100vh-170px)] lg:min-h-[380px] print:mt-4 print:h-auto">
+              <div className="flex min-h-0 flex-1 flex-col [&>section]:flex-1">
+                <BeforeAfter before={shownText} after={finalMessage(analysis, fields)} />
+              </div>
+              <div className="shrink-0">
+                <ExportPanel
+                  getScope={() => scopeSummary(analysis, fields)}
+                  getMarkdown={() => briefToMarkdown(analysis, fields, checklist, openQuestions)}
+                />
+              </div>
             </div>
           </div>
           <div className="flex items-center justify-between gap-2 print:hidden">

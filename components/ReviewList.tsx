@@ -27,20 +27,20 @@ export default function ReviewList({
   const missing = items.filter((i) => i.label === "missing");
   const confirmed = items.filter((i) => i.label === "confirmed");
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <section aria-label="Unclear">
-        <h3 className="mb-1.5 text-xs font-bold uppercase tracking-wide">Unclear ({unclear.length})</h3>
+        <h3 className="mb-1 text-xs font-bold uppercase tracking-wide">Unclear ({unclear.length})</h3>
         {unclear.length === 0 && <p className="muted text-xs">No vague wording found.</p>}
-        <ul className="space-y-1.5">{unclear.map((i) => <Row key={i.id} i={i} active={activeId === i.id} onSelect={onSelect} />)}</ul>
+        <ul className="space-y-1">{unclear.map((i) => <Row key={i.id} i={i} active={activeId === i.id} onSelect={onSelect} />)}</ul>
       </section>
       <section aria-label="Missing">
-        <h3 className="mb-1.5 text-xs font-bold uppercase tracking-wide">Missing ({missing.length})</h3>
+        <h3 className="mb-1 text-xs font-bold uppercase tracking-wide">Missing ({missing.length})</h3>
         {missing.length === 0 && <p className="muted text-xs">Nothing missing.</p>}
-        <ul className="space-y-1.5">{missing.map((i) => <Row key={i.id} i={i} active={activeId === i.id} onSelect={onSelect} />)}</ul>
+        <ul className="space-y-1">{missing.map((i) => <Row key={i.id} i={i} active={activeId === i.id} onSelect={onSelect} />)}</ul>
       </section>
       <details aria-label="Already clear">
         <summary className="cursor-pointer text-xs font-bold">Already clear ({confirmed.length})</summary>
-        <ul className="mt-2 space-y-1.5">{confirmed.map((i) => <Row key={i.id} i={i} active={activeId === i.id} onSelect={onSelect} />)}</ul>
+        <ul className="mt-1.5 space-y-1">{confirmed.map((i) => <Row key={i.id} i={i} active={activeId === i.id} onSelect={onSelect} />)}</ul>
       </details>
     </div>
   );

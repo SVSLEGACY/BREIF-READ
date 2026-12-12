@@ -17,15 +17,15 @@ export default function QuestionsPanel({
 }) {
   if (!questions.length) return <p className="muted text-sm">Nothing left to decide. Nice.</p>;
   return (
-    <ol className="space-y-3">
+    <ol className="space-y-2">
       {questions.map((q, idx) => {
         const label = labelFor(q);
         const ans = answers[q.id];
         const answered = !!ans && ans !== "Not sure";
         const isTyped = answered && !!notes[q.id];
         return (
-          <li key={q.id} data-label={label} className={`rounded-lg border p-2.5 ${answered ? "border-green-600 dark:border-green-500" : "border-zinc-300 dark:border-zinc-700"}`}>
-            <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+          <li key={q.id} data-label={label} className={`rounded-lg border p-2 ${answered ? "border-green-600 dark:border-green-500" : "border-zinc-300 dark:border-zinc-700"}`}>
+            <div className="mb-1 flex flex-wrap items-center gap-1.5">
               <span className={`tag ${q.priority === "High" ? "border-black bg-black text-white dark:border-white dark:bg-white dark:text-black" : "tag-plain"}`}>{q.priority}</span>
               <span className={`tag tag-${label}`}>{label === "missing" ? "Missing" : "Unclear"}</span>
               {answered && <span className="tag tag-confirmed">Answered</span>}
@@ -34,7 +34,7 @@ export default function QuestionsPanel({
             <textarea
               aria-label={`Question ${idx + 1}`}
               value={q.question}
-              rows={Math.max(1, Math.ceil(q.question.length / 60))}
+              rows={Math.max(1, Math.ceil(q.question.length / 78))}
               onChange={(e) => onEdit(idx, e.target.value)}
               className="field resize-none"
             />
@@ -48,7 +48,7 @@ export default function QuestionsPanel({
                       type="button"
                       aria-pressed={on}
                       onClick={() => onPick(q, o)}
-                      className={`rounded-full border px-2.5 py-1 text-xs font-bold ${on ? "border-black bg-black text-white dark:border-white dark:bg-white dark:text-black" : "border-zinc-500 bg-white dark:border-zinc-500 dark:bg-zinc-900"}`}
+                      className={`rounded-full border px-2.5 py-0.5 text-xs font-bold ${on ? "border-black bg-black text-white dark:border-white dark:bg-white dark:text-black" : "border-zinc-500 bg-white dark:border-zinc-500 dark:bg-zinc-900"}`}
                     >
                       {o}
                     </button>
@@ -57,9 +57,9 @@ export default function QuestionsPanel({
               </div>
             )}
             {isTyped ? (
-              <p className="mt-2 text-xs"><span className="font-bold">Your answer:</span> {ans} <span className="muted">(you typed &ldquo;{notes[q.id]}&rdquo;)</span></p>
+              <p className="mt-1.5 text-xs"><span className="font-bold">Your answer:</span> {ans} <span className="muted">(you typed &ldquo;{notes[q.id]}&rdquo;)</span></p>
             ) : answered && !(q.options ?? []).includes(ans) ? (
-              <p className="mt-2 text-xs"><span className="font-bold">Your answer:</span> {ans} <span className="muted">(found in another answer you typed)</span></p>
+              <p className="mt-1.5 text-xs"><span className="font-bold">Your answer:</span> {ans} <span className="muted">(found in another answer you typed)</span></p>
             ) : (
               <textarea
                 aria-label={`Type your own answer to question ${idx + 1}`}
@@ -68,7 +68,7 @@ export default function QuestionsPanel({
                 rows={1}
                 maxLength={500}
                 placeholder="Or type the answer in your own words. We will tidy it up."
-                className="field mt-2 resize-none"
+                className="field mt-1.5 resize-none"
               />
             )}
           </li>
