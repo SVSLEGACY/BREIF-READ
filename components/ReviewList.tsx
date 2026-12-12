@@ -5,7 +5,7 @@ function Row({ i, active, onSelect }: { i: Item; active: boolean; onSelect: (id:
   const title = i.label === "confirmed" ? "Confirmed" : i.label === "unclear" ? "Unclear" : "Missing";
   return (
     <li>
-      <button onClick={() => onSelect(i.id)} className={`row ${active ? "row-active" : ""} ${i.resolved ? "opacity-60" : ""}`}>
+      <button type="button" onClick={() => onSelect(i.id)} className={`row ${active ? "row-active" : ""} ${i.resolved ? "opacity-60" : ""}`}>
         <span className={`tag mr-2 tag-${i.label}`}>{title}</span>
         {i.origin === "reply" && <span className="tag tag-plain mr-2">Client reply</span>}
         {i.resolved && <span className="tag tag-plain mr-2">Answered</span>}

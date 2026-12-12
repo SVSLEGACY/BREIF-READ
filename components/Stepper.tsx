@@ -18,6 +18,7 @@ export default function Stepper({ step, unlocked, onGo }: { step: Step; unlocked
           return (
             <li key={s.n} className="flex flex-1 items-center gap-1.5 sm:gap-2">
               <button
+                type="button"
                 onClick={() => enabled && onGo(s.n)}
                 disabled={!enabled}
                 aria-current={current ? "step" : undefined}

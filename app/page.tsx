@@ -12,7 +12,7 @@ import HighlightedText from "@/components/HighlightedText";
 import QuestionsPanel from "@/components/QuestionsPanel";
 import ReplyMerge from "@/components/ReplyMerge";
 import ReviewList from "@/components/ReviewList";
-import { briefToText, buildBrief, NOTE_ALSO, NOTE_PICKED, NOTE_TYPED, questionsToText, TBC, type BriefField } from "@/lib/brief";
+import { briefToText, buildBrief, isUserAnswerNote, NOTE_ALSO, NOTE_PICKED, NOTE_TYPED, questionsToText, TBC, type BriefField } from "@/lib/brief";
 import { finalMessage } from "@/lib/final";
 import { briefToMarkdown, questionsAsChat, questionsAsEmail, scopeSummary } from "@/lib/exports";
 import type { AnswerResult } from "@/lib/answers";
@@ -38,7 +38,6 @@ export default function Home() {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [typed, setTyped] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
-  const [alsoTopics, setAlsoTopics] = useState<Topic[]>([]);
   const [applying, setApplying] = useState(false);
   const [applyError, setApplyError] = useState("");
   const [applyNotice, setApplyNotice] = useState("");
@@ -63,7 +62,6 @@ export default function Home() {
     setAnswers({});
     setTyped({});
     setNotes({});
-    setAlsoTopics([]);
     setApplyError("");
     setApplyNotice("");
     setDismissed([]);
@@ -178,8 +176,9 @@ export default function Home() {
     setNotes((n) => { const { [q.id]: _x, ...rest } = n; void _x; return rest; });
     setTyped((t) => ({ ...t, [q.id]: "" }));
     setAnswers({ ...answers, [q.id]: option });
-    if (q.topic && option !== "Not sure") {
-      setFields(fields.map((f) => (f.key === q.topic ? { ...f, value: option, note: NOTE_PICKED } : f)));
+    if (q.topic) {
+      if (option === "Not sure") restoreField(q.topic);
+      else setFields(fields.map((f) => (f.key === q.topic ? { ...f, value: option, note: NOTE_PICKED } : f)));
     }
   }
 
@@ -216,7 +215,6 @@ export default function Home() {
       let nextFields = fields;
       const nextAnswers = { ...answers };
       const nextNotes = { ...notes };
-      const extra: Topic[] = [];
       for (const r of results) {
         const q = pending.find((p) => p.id === r.id);
         if (!q) continue;
@@ -228,7 +226,6 @@ export default function Home() {
           const f = nextFields.find((x) => x.key === a.topic);
           if (f && f.value === TBC) nextFields = nextFields.map((x) => (x.key === a.topic ? { ...x, value: a.value, note: NOTE_ALSO } : x));
           if (f) {
-            extra.push(a.topic);
             for (const other of questions) if (other.topic === a.topic && !nextAnswers[other.id]) nextAnswers[other.id] = a.value;
           }
         }
@@ -236,7 +233,6 @@ export default function Home() {
       setFields(nextFields);
       setAnswers(nextAnswers);
       setNotes(nextNotes);
-      setAlsoTopics([...new Set([...alsoTopics, ...extra])]);
       setTyped((t) => { const c = { ...t }; for (const r of results) c[r.id] = ""; return c; });
       if (data.notice) setApplyNotice(data.notice);
     } catch (e) {
@@ -254,9 +250,9 @@ export default function Home() {
   const answeredTopics = useMemo(() => {
     const t = new Set<Topic>();
     for (const q of questions) if (q.topic && answers[q.id] && answers[q.id] !== "Not sure") t.add(q.topic);
-    alsoTopics.forEach((x) => t.add(x));
+    for (const f of fields) if (isUserAnswerNote(f.note) && f.value.trim() && f.value.trim() !== TBC) t.add(f.key as Topic);
     return [...t];
-  }, [questions, answers, alsoTopics]);
+  }, [questions, answers, fields]);
 
   const visible = analysis ? { ...analysis, flags: analysis.flags.filter((f) => !dismissed.includes(f.id)) } : null;
   const score = visible ? computeScore(visible.items, visible.projectType, answeredTopics) : null;
@@ -274,8 +270,8 @@ export default function Home() {
     : { confirmed: 0, unclear: 0, missing: 0 };
   const stepNav = (back: { label: string; to: Step }, next?: { label: string; to: Step }) => (
     <div className="flex items-center justify-between gap-2 print:hidden">
-      <button onClick={() => setStep(back.to)} className="btn-ghost">{back.label}</button>
-      {next && <button onClick={() => setStep(next.to)} className="btn">{next.label}</button>}
+      <button type="button" onClick={() => setStep(back.to)} className="btn-ghost">{back.label}</button>
+      {next && <button type="button" onClick={() => setStep(next.to)} className="btn">{next.label}</button>}
     </div>
   );
 
@@ -313,8 +309,8 @@ export default function Home() {
               </select>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <button onClick={loadSample} className="btn-ghost">Try a sample request</button>
-              <button onClick={run} disabled={loading || text.trim().length < 5} className="btn">
+              <button type="button" onClick={loadSample} disabled={loading} className="btn-ghost">Try a sample request</button>
+              <button type="button" onClick={run} disabled={loading || text.trim().length < 5} className="btn">
                 {loading ? "Analysing..." : "Analyse request"}
               </button>
             </div>
@@ -322,7 +318,7 @@ export default function Home() {
           {loading && <p role="status" className="muted mt-2 text-xs">Reading the request. This can take up to 20 seconds.</p>}
           {error && <p role="alert" className="notice mt-2 bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300">{error}</p>}
           {analysis && (
-            <p className="muted mt-2.5 text-xs">You already have results. <button onClick={() => setStep(2)} className="font-bold underline">Go back to the review</button></p>
+            <p className="muted mt-2.5 text-xs">You already have results. <button type="button" onClick={() => setStep(2)} className="font-bold underline">Go back to the review</button></p>
           )}
         </section>
       )}
@@ -345,7 +341,7 @@ export default function Home() {
               </span>
               <span className="tag tag-plain !px-2 !py-0.5 !text-xs">Scope risk: {risk.level}</span>
               {visible.flags.length > 0 && (
-                <button onClick={() => setShowFlags(!showFlags)} className="ml-auto text-xs font-bold underline" aria-expanded={showFlags}>
+                <button type="button" onClick={() => setShowFlags(!showFlags)} className="ml-auto text-xs font-bold underline" aria-expanded={showFlags}>
                   {showFlags ? "Hide conflicts" : `Show conflicts (${visible.flags.length})`}
                 </button>
               )}
@@ -406,7 +402,7 @@ export default function Home() {
                 />
               </div>
               <div className="mt-2.5 flex shrink-0 flex-wrap items-center gap-2 border-t border-zinc-200 pt-2.5 dark:border-zinc-800">
-                <button onClick={applyTyped} disabled={applying || !questions.some((q) => (typed[q.id] ?? "").trim())} className="btn">
+                <button type="button" onClick={applyTyped} disabled={applying || !questions.some((q) => (typed[q.id] ?? "").trim())} className="btn">
                   {applying ? "Tidying..." : "Use my typed answers"}
                 </button>
                 <CopyButton label="Copy questions" ghost getText={() => questionsToText(openQuestions)} />
@@ -482,8 +478,8 @@ export default function Home() {
             </div>
           </div>
           <div className="flex items-center justify-between gap-2 print:hidden">
-            <button onClick={() => setStep(3)} className="btn-ghost">Back to clarify</button>
-            <button onClick={startFresh} className="btn">New request</button>
+            <button type="button" onClick={() => setStep(3)} className="btn-ghost">Back to clarify</button>
+            <button type="button" onClick={startFresh} className="btn">New request</button>
           </div>
         </div>
       )}

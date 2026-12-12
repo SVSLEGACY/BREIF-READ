@@ -22,7 +22,7 @@ export default function ReplyMerge({
           placeholder="Example: Deadline is 20 January. Budget is Rs 25,000. Minimal style please."
           className="field"
         />
-        <button onClick={onMerge} disabled={merging || reply.trim().length < 2} className="btn mt-2">
+        <button type="button" onClick={onMerge} disabled={merging || reply.trim().length < 2} className="btn mt-2">
           {merging ? "Merging..." : "Merge reply into brief"}
         </button>
         {error && <p role="alert" className="notice mt-2 bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300">{error}</p>}

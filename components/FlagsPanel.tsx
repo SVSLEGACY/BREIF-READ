@@ -12,7 +12,7 @@ export default function FlagsPanel({ flags, onDismiss }: { flags: Flag[]; onDism
               <span className="tag tag-plain mr-2">{f.severity === "warning" ? "Conflict" : "Note"}</span>
               {f.message}
             </p>
-            <button onClick={() => onDismiss(f.id)} className="shrink-0 text-xs font-bold underline">Dismiss</button>
+            <button type="button" onClick={() => onDismiss(f.id)} className="shrink-0 text-xs font-bold underline">Dismiss</button>
           </div>
           {f.quotes.length > 0 && <p className="muted mt-1 break-words text-xs italic">{f.quotes.map((q) => `\u201C${q}\u201D`).join("  +  ")}</p>}
         </div>
