@@ -296,12 +296,11 @@ export default function Home() {
             </select>
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button onClick={loadSample} className="btn-ghost">Try a sample request</button>
             <button onClick={run} disabled={loading || text.trim().length < 5} className="btn">
               {loading ? "Analysing..." : "Analyse request"}
             </button>
-            <button onClick={loadSample} className="btn-ghost">Try a sample request</button>
           </div>
-          <p className="muted mt-3 text-xs">Your text is sent to an AI provider for analysis. Nothing is stored on our server.</p>
           {loading && <p role="status" className="muted mt-2 text-xs">Reading the request. This can take up to 20 seconds.</p>}
           {error && <p role="alert" className="notice mt-2 bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300">{error}</p>}
           {analysis && (
