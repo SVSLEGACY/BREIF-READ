@@ -251,11 +251,6 @@ export default function Home() {
         missing: analysis.items.filter((i) => i.label === "missing").length,
       }
     : { confirmed: 0, unclear: 0, missing: 0 };
-  const riskStyle = {
-    Low: "border-green-700 bg-green-100 text-green-900 dark:border-green-500 dark:bg-green-950 dark:text-green-300",
-    Medium: "border-amber-700 bg-amber-100 text-amber-900 dark:border-amber-500 dark:bg-amber-950 dark:text-amber-300",
-    High: "border-red-700 bg-red-100 text-red-900 dark:border-red-500 dark:bg-red-950 dark:text-red-300",
-  };
   const stepNav = (back: { label: string; to: Step }, next?: { label: string; to: Step }) => (
     <div className="flex items-center justify-between gap-2 print:hidden">
       <button onClick={() => setStep(back.to)} className="btn-ghost">{back.label}</button>
@@ -321,11 +316,11 @@ export default function Home() {
           <section className="card" aria-label="Summary">
             <h2 className="mb-2 text-base font-extrabold">Here&rsquo;s what needs fixing</h2>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="tag tag-plain !text-xs">{TYPE_LABEL[analysis.projectType]}</span>
-              <span className={`rounded border px-2 py-0.5 text-xs font-bold ${score.ready ? riskStyle.Low : riskStyle.Medium}`}>
+              <span className="tag tag-plain !px-2 !py-0.5 !text-xs">{TYPE_LABEL[analysis.projectType]}</span>
+              <span className="tag tag-plain !px-2 !py-0.5 !text-xs">
                 Clarity: {score.total > 0 ? Math.round((score.settled / score.total) * 100) : 0}% &ndash; {score.ready ? "Ready to start" : "Not ready yet"}
               </span>
-              <span className={`rounded border px-2 py-0.5 text-xs font-bold ${riskStyle[risk.level]}`}>Scope risk: {risk.level}</span>
+              <span className="tag tag-plain !px-2 !py-0.5 !text-xs">Scope risk: {risk.level}</span>
             </div>
             <p className="muted mt-1.5 text-xs" aria-label="Scope risk reason">{risk.reason}</p>
             <div className="mt-2 flex flex-wrap items-center gap-2 text-xs font-bold">
