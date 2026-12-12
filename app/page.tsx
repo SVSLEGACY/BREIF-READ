@@ -1,7 +1,9 @@
 "use client";
 import { useMemo, useState } from "react";
 import CopyButton from "@/components/CopyButton";
-import SendPanel from "@/components/SendPanel";
+import AskClient from "@/components/AskClient";
+import BeforeAfter from "@/components/BeforeAfter";
+import ExportPanel from "@/components/ExportPanel";
 import Stepper, { type Step } from "@/components/Stepper";
 import ThemeToggle from "@/components/ThemeToggle";
 import FlagsPanel from "@/components/FlagsPanel";
@@ -9,14 +11,15 @@ import HighlightedText from "@/components/HighlightedText";
 import QuestionsPanel from "@/components/QuestionsPanel";
 import ReplyMerge from "@/components/ReplyMerge";
 import ReviewList from "@/components/ReviewList";
-import { briefToText, buildBrief, questionsToText, TBC, type BriefField } from "@/lib/brief";
+import { briefToText, buildBrief, NOTE_ALSO, NOTE_PICKED, NOTE_TYPED, questionsToText, TBC, type BriefField } from "@/lib/brief";
+import { finalMessage } from "@/lib/final";
 import { briefToMarkdown, questionsAsChat, questionsAsEmail, scopeSummary } from "@/lib/exports";
+import type { AnswerResult } from "@/lib/answers";
 import { SAMPLES } from "@/lib/samples";
 import { computeRisk, computeScore } from "@/lib/score";
 import { TYPE_LABEL } from "@/lib/topics";
 import type { Analysis, ProjectType, Question, Topic } from "@/lib/types";
 
-const PICKED_NOTE = "Selected answer (not from the original request)";
 
 export default function Home() {
   const [text, setText] = useState("");
@@ -32,6 +35,12 @@ export default function Home() {
   const [checklistEdited, setChecklistEdited] = useState(false);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [alsoTopics, setAlsoTopics] = useState<Topic[]>([]);
+  const [applying, setApplying] = useState(false);
+  const [applyError, setApplyError] = useState("");
+  const [applyNotice, setApplyNotice] = useState("");
   const [dismissed, setDismissed] = useState<string[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [step, setStep] = useState<Step>(1);
@@ -70,6 +79,11 @@ export default function Home() {
       setChecklistEdited(false);
       setQuestions(a.questions);
       setAnswers({});
+      setTyped({});
+      setNotes({});
+      setAlsoTopics([]);
+      setApplyError("");
+      setApplyNotice("");
       setDismissed([]);
       setReply("");
       setMergedReply("");
@@ -123,21 +137,91 @@ export default function Home() {
     }
   }
 
+  function restoreField(topic: Topic | undefined) {
+    if (!topic) return;
+    const orig = baseFields.find((f) => f.key === topic);
+    if (orig) setFields((fs) => fs.map((f) => (f.key === topic ? orig : f)));
+  }
+
+  function dropAnswer(id: string) {
+    setAnswers((a) => { const { [id]: _x, ...rest } = a; void _x; return rest; });
+    setNotes((n) => { const { [id]: _x, ...rest } = n; void _x; return rest; });
+  }
+
   function pick(q: Question, option: string) {
-    const cur = answers[q.id];
-    if (cur === option) {
-      const { [q.id]: _removed, ...rest } = answers;
-      void _removed;
-      setAnswers(rest);
-      if (q.topic && option !== "Not sure") {
-        const orig = baseFields.find((f) => f.key === q.topic);
-        if (orig) setFields(fields.map((f) => (f.key === q.topic ? orig : f)));
-      }
+    if (answers[q.id] === option) {
+      dropAnswer(q.id);
+      if (option !== "Not sure") restoreField(q.topic);
       return;
     }
+    setNotes((n) => { const { [q.id]: _x, ...rest } = n; void _x; return rest; });
+    setTyped((t) => ({ ...t, [q.id]: "" }));
     setAnswers({ ...answers, [q.id]: option });
     if (q.topic && option !== "Not sure") {
-      setFields(fields.map((f) => (f.key === q.topic ? { ...f, value: option, note: PICKED_NOTE } : f)));
+      setFields(fields.map((f) => (f.key === q.topic ? { ...f, value: option, note: NOTE_PICKED } : f)));
+    }
+  }
+
+  function clearAnswer(q: Question) {
+    const had = answers[q.id];
+    dropAnswer(q.id);
+    setTyped((t) => ({ ...t, [q.id]: "" }));
+    if (had && had !== "Not sure") restoreField(q.topic);
+  }
+
+  function typeAnswer(q: Question, value: string) {
+    setTyped((t) => ({ ...t, [q.id]: value }));
+  }
+
+  /** Sends the typed answers to the AI to shorten them and pick out anything else they mention. */
+  async function applyTyped() {
+    const pending = questions.filter((q) => (typed[q.id] ?? "").trim().length > 0);
+    if (!pending.length) return;
+    setApplyError("");
+    setApplyNotice("");
+    setApplying(true);
+    try {
+      const res = await fetch("/api/answers", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          projectType: analysis?.projectType ?? "other",
+          answers: pending.map((q) => ({ id: q.id, topic: q.topic, question: q.question, answer: typed[q.id].trim() })),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Something went wrong.");
+      const results = data.results as AnswerResult[];
+      let nextFields = fields;
+      const nextAnswers = { ...answers };
+      const nextNotes = { ...notes };
+      const extra: Topic[] = [];
+      for (const r of results) {
+        const q = pending.find((p) => p.id === r.id);
+        if (!q) continue;
+        const original = typed[q.id].trim();
+        nextAnswers[q.id] = r.short;
+        nextNotes[q.id] = original;
+        if (q.topic) nextFields = nextFields.map((f) => (f.key === q.topic ? { ...f, value: r.short, note: `${NOTE_TYPED}: \u201C${original}\u201D` } : f));
+        for (const a of r.also) {
+          const f = nextFields.find((x) => x.key === a.topic);
+          if (f && f.value === TBC) nextFields = nextFields.map((x) => (x.key === a.topic ? { ...x, value: a.value, note: NOTE_ALSO } : x));
+          if (f) {
+            extra.push(a.topic);
+            for (const other of questions) if (other.topic === a.topic && !nextAnswers[other.id]) nextAnswers[other.id] = a.value;
+          }
+        }
+      }
+      setFields(nextFields);
+      setAnswers(nextAnswers);
+      setNotes(nextNotes);
+      setAlsoTopics([...new Set([...alsoTopics, ...extra])]);
+      setTyped((t) => { const c = { ...t }; for (const r of results) c[r.id] = ""; return c; });
+      if (data.notice) setApplyNotice(data.notice);
+    } catch (e) {
+      setApplyError(e instanceof Error ? e.message : "Something went wrong.");
+    } finally {
+      setApplying(false);
     }
   }
 
@@ -149,8 +233,9 @@ export default function Home() {
   const answeredTopics = useMemo(() => {
     const t = new Set<Topic>();
     for (const q of questions) if (q.topic && answers[q.id] && answers[q.id] !== "Not sure") t.add(q.topic);
+    alsoTopics.forEach((x) => t.add(x));
     return [...t];
-  }, [questions, answers]);
+  }, [questions, answers, alsoTopics]);
 
   const visible = analysis ? { ...analysis, flags: analysis.flags.filter((f) => !dismissed.includes(f.id)) } : null;
   const score = visible ? computeScore(visible.items, visible.projectType, answeredTopics) : null;
@@ -235,7 +320,7 @@ export default function Home() {
           )}
 
           <section className="card" aria-label="Summary">
-            <h2 className="mb-2 text-base font-extrabold">Here&rsquo;s what we found</h2>
+            <h2 className="mb-2 text-base font-extrabold">Here&rsquo;s what needs fixing</h2>
             <div className="flex flex-wrap items-center gap-2">
               <span className="tag tag-plain !text-xs">{TYPE_LABEL[analysis.projectType]}</span>
               <span className={`rounded border px-2 py-0.5 text-xs font-bold ${score.ready ? riskStyle.Low : riskStyle.Medium}`}>
@@ -245,9 +330,9 @@ export default function Home() {
             </div>
             <p className="muted mt-1.5 text-xs" aria-label="Scope risk reason">{risk.reason}</p>
             <div className="mt-2 flex flex-wrap items-center gap-2 text-xs font-bold">
-              <span className="tag tag-confirmed">{counts.confirmed} confirmed</span>
               <span className="tag tag-unclear">{counts.unclear} unclear</span>
               <span className="tag tag-missing">{counts.missing} missing</span>
+              <span className="tag tag-confirmed">{counts.confirmed} already clear</span>
               {visible.flags.length > 0 && (
                 <button onClick={() => setShowFlags(!showFlags)} className="ml-auto underline" aria-expanded={showFlags}>
                   {showFlags ? "Hide conflicts" : `Show conflicts (${visible.flags.length})`}
@@ -263,33 +348,64 @@ export default function Home() {
               <HighlightedText text={shownText} items={analysis.items.filter((i) => i.origin !== "reply")} activeId={activeId} onSelect={select} />
               <p className="muted mt-3 text-xs">Green = clearly stated. Yellow = vague. Tap a highlight to see why.</p>
             </section>
-            <section className="card min-w-0" aria-label="What we found">
-              <h2 className="mb-2 text-sm font-extrabold">What we found</h2>
+            <section className="card min-w-0" aria-label="Problems found">
+              <h2 className="mb-2 text-sm font-extrabold">Problems found</h2>
               <ReviewList items={analysis.items} activeId={activeId} onSelect={select} />
             </section>
           </div>
 
-          <section className="card" aria-label="Still to decide">
-            <div className="mb-1 flex items-center justify-between gap-2">
-              <h2 className="text-sm font-extrabold">Still to decide ({questions.length})</h2>
-              <CopyButton label="Copy questions" getText={() => questionsToText(openQuestions)} />
-            </div>
-            <p className="muted mb-3 text-xs">Missing or vague points, most important first. Tap an answer if you already know it.</p>
-            <QuestionsPanel
-              questions={questions}
-              answers={answers}
-              labelFor={labelFor}
-              onEdit={(idx, value) => setQuestions(questions.map((x, j) => (j === idx ? { ...x, question: value } : x)))}
-              onPick={pick}
-            />
-          </section>
-
-          {stepNav({ label: "Edit request", to: 1 }, { label: "Next: build the brief", to: 3 })}
+          {stepNav({ label: "Edit request", to: 1 }, { label: "Next: clarify", to: 3 })}
         </div>
       )}
 
       {step === 3 && analysis && (
         <div className="space-y-4">
+          <div className="grid min-w-0 gap-4 lg:grid-cols-3">
+            <section className="card min-w-0 lg:col-span-2" aria-label="Still to decide">
+              <h2 className="text-base font-extrabold">Let&rsquo;s clear it up ({questions.length})</h2>
+              <p className="muted mb-3 text-xs">Most important first. Tap an answer, or type it in your own words and we&rsquo;ll tidy it up.</p>
+              {applyError && <p role="alert" className="notice mb-2 bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300">{applyError}</p>}
+              {applyNotice && <p className="notice mb-2 bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-200">{applyNotice}</p>}
+              <QuestionsPanel
+                questions={questions}
+                answers={answers}
+                typed={typed}
+                notes={notes}
+                labelFor={labelFor}
+                onEdit={(idx, value) => setQuestions(questions.map((x, j) => (j === idx ? { ...x, question: value } : x)))}
+                onPick={pick}
+                onType={typeAnswer}
+                onClear={clearAnswer}
+              />
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <button onClick={applyTyped} disabled={applying || !questions.some((q) => (typed[q.id] ?? "").trim())} className="btn">
+                  {applying ? "Tidying..." : "Use my typed answers"}
+                </button>
+                <CopyButton label="Copy questions" ghost getText={() => questionsToText(openQuestions)} />
+              </div>
+            </section>
+
+            <div className="min-w-0 space-y-4">
+              <AskClient
+                openCount={openQuestions.length}
+                getEmail={() => questionsAsEmail(analysis, openQuestions)}
+                getChat={() => questionsAsChat(openQuestions)}
+              />
+              <ReplyMerge
+                reply={reply} setReply={setReply} onMerge={merge} merging={merging} error={mergeError}
+                changes={analysis.changes ?? []} mergedReply={mergedReply}
+                replyItems={analysis.items.filter((i) => i.origin === "reply")}
+                activeId={activeId} onSelect={select}
+              />
+            </div>
+          </div>
+          {stepNav({ label: "Back to review", to: 2 }, { label: "Next: see the draft", to: 4 })}
+        </div>
+      )}
+
+      {step === 4 && analysis && (
+        <div className="space-y-4">
+          <BeforeAfter before={shownText} after={finalMessage(analysis, fields)} />
           <div className="grid min-w-0 gap-4 lg:grid-cols-5">
             <section className="card min-w-0 lg:col-span-3" aria-label="Draft brief">
               <div className="mb-3 flex items-center justify-between gap-2">
@@ -323,24 +439,14 @@ export default function Home() {
                 className="field"
               />
             </section>
-
             <div className="min-w-0 space-y-4 lg:col-span-2">
-              <SendPanel
-                openCount={openQuestions.length}
-                getEmail={() => questionsAsEmail(analysis, openQuestions)}
-                getChat={() => questionsAsChat(openQuestions)}
+              <ExportPanel
                 getScope={() => scopeSummary(analysis, fields)}
                 getMarkdown={() => briefToMarkdown(analysis, fields, checklist, openQuestions)}
               />
-              <ReplyMerge
-                reply={reply} setReply={setReply} onMerge={merge} merging={merging} error={mergeError}
-                changes={analysis.changes ?? []} mergedReply={mergedReply}
-                replyItems={analysis.items.filter((i) => i.origin === "reply")}
-                activeId={activeId} onSelect={select}
-              />
             </div>
           </div>
-          {stepNav({ label: "Back to review", to: 2 })}
+          {stepNav({ label: "Back to clarify", to: 3 })}
         </div>
       )}
     </main>

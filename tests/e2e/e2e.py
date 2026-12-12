@@ -13,7 +13,7 @@ def post(path, body, raw=False):
     except urllib.error.HTTPError as e:
         return e.code, json.loads(e.read() or b"{}")
 
-STEPNAME = {1: "Paste", 2: "Review", 3: "Send"}
+STEPNAME = {1: "Paste", 2: "Review", 3: "Clarify", 4: "Draft"}
 def go(pg, n):
     pg.click(f"nav[aria-label=Steps] button:has-text('{STEPNAME[n]}')")
     pg.wait_for_timeout(100)
@@ -23,7 +23,7 @@ def analyse(pg, text):
     pg.fill("#request", text)
     with pg.expect_response(lambda r: "/api/analyse" in r.url):
         pg.click("text=Analyse request")
-    pg.wait_for_selector("text=Here’s what we found") if False else pg.wait_for_selector("[aria-label=Summary]", timeout=20000)
+    pg.wait_for_selector("[aria-label=Summary]", timeout=20000)
     pg.wait_for_timeout(150)
 
 def invariant(pg, text, label):
@@ -32,6 +32,19 @@ def invariant(pg, text, label):
     check(f"{label}: original text preserved exactly in highlight panel", shown == text.strip(), (shown[:80], text[:80]))
 
 def no_overflow(pg): return not pg.evaluate("document.documentElement.scrollWidth > window.innerWidth")
+
+def qidx(pg, s):
+    return pg.evaluate("(s)=>[...document.querySelectorAll('li[data-label]')].findIndex(li=>li.querySelector('textarea').value.includes(s))", s)
+def qcount(pg, s):
+    return pg.evaluate("(s)=>[...document.querySelectorAll('li[data-label]')].filter(li=>li.querySelector('textarea').value.includes(s)).length", s)
+def qrow(pg, s):
+    i = qidx(pg, s)
+    assert i >= 0, f"question containing {s!r} not found"
+    return pg.locator("li[data-label]").nth(i)
+def wait_answered(pg, s):
+    pg.wait_for_function("(s)=>[...document.querySelectorAll('li[data-label]')].some(li=>li.querySelector('textarea[aria-label^=Question]').value.includes(s) && li.textContent.includes('Your answer:'))", arg=s)
+def typed_box(pg, s): return qrow(pg, s).locator("textarea[aria-label^='Type your own']")
+def current_step(pg): return pg.get_attribute("nav[aria-label=Steps] button[aria-current=step]", "aria-current")
 
 with sync_playwright() as p:
     b = p.chromium.launch()
@@ -42,8 +55,8 @@ with sync_playwright() as p:
     pg.goto(BASE)
     check("home loads with title", "BriefReady" in pg.title())
     check("Analyse disabled when empty", pg.is_disabled("text=Analyse request"))
-    check("steps 2 and 3 locked before analysis", pg.is_disabled("nav[aria-label=Steps] button:has-text('Review')") and pg.is_disabled("nav[aria-label=Steps] button:has-text('Send')"))
-    check("step 1 is current", pg.get_attribute("nav[aria-label=Steps] button:has-text('Paste')", "aria-current") == "step")
+    check("four steps shown: Paste, Review, Clarify, Draft", [" ".join(t.split()).split(" ",1)[1] for t in pg.locator("nav[aria-label=Steps] button").all_inner_texts()] == ["Paste", "Review", "Clarify", "Draft"])
+    check("steps 2 to 4 locked before analysis", all(pg.is_disabled(f"nav[aria-label=Steps] button:has-text('{n}')") for n in ("Review", "Clarify", "Draft")))
 
     seen = []
     for _ in range(4):
@@ -51,39 +64,86 @@ with sync_playwright() as p:
     check("4 samples cycle and are distinct", len(set(seen)) == 4, seen)
     bakery = seen[1]
 
-    # ---- step 2: review
+    # ---------- step 2: review shows problems only
     analyse(pg, bakery)
-    check("moves to step 2 automatically", pg.get_attribute("nav[aria-label=Steps] button:has-text('Review')", "aria-current") == "step")
+    check("moves to step 2 (Review) automatically", "Review" in pg.inner_text("nav[aria-label=Steps] button[aria-current=step]"))
     check("no AI-fallback notice when model works", pg.locator("text=rules-based review only").count() == 0)
-    check("confirmed items shown", pg.locator("section[aria-label=Confirmed] li").count() >= 1)
-    check("unclear items shown", pg.locator("section[aria-label=Unclear] li").count() >= 4)
-    check("missing items appear as questions with a Missing tag", pg.locator("li[data-label=missing]").count() >= 3 and pg.locator("li[data-label=missing] >> text=Missing").count() >= 3)
-    check("review list no longer repeats a separate Missing group", pg.locator("section[aria-label=Missing]").count() == 0)
-    check("summary chips: counts and clarity", pg.locator("text=Clarity:").count() == 1 and pg.locator("text=confirmed").count() >= 1 and pg.locator("text=Scope risk:").count() == 1)
+    check("review lists unclear problems", pg.locator("section[aria-label=Unclear] li").count() >= 4)
+    check("review lists missing problems", pg.locator("section[aria-label=Missing] li").count() >= 3)
+    check("confirmed items are tucked away by default", pg.locator("details[aria-label='Already clear'] li").count() >= 1 and not pg.locator("details[aria-label='Already clear'] li").first.is_visible())
+    check("questions are NOT on the review step", pg.locator("li[data-label]").count() == 0)
+    check("summary: counts, clarity, scope risk", "unclear" in pg.inner_text("[aria-label=Summary]") and "Clarity:" in pg.inner_text("[aria-label=Summary]") and "Scope risk:" in pg.inner_text("[aria-label=Summary]"))
     check("conflicts hidden by default", pg.locator("section[aria-label=Conflicts]").count() == 0)
     invariant(pg, bakery, "bakery")
-    check("questions: High first", pg.locator("section[aria-label='Still to decide'] ol li").first.inner_text().split("\n")[0].strip() == "High")
     pg.locator("mark").first.click()
-    check("clicking highlight activates review item", pg.locator("ul li button.row-active").count() == 1)
+    check("clicking highlight activates a review row", pg.locator("ul li button.row-active").count() == 1)
     pg.locator("section[aria-label=Unclear] li button").nth(1).click()
-    check("clicking review item rings highlight", pg.locator("mark.ring-2").count() >= 1)
+    check("clicking a review row rings its highlight", pg.locator("mark.ring-2").count() >= 1)
 
-    # answer chips
-    before = pg.inner_text("text=Clarity:")
+    # ---------- step 3: clarify
+    pg.click("text=Next: clarify")
+    check("moves to step 3 (Clarify)", "Clarify" in pg.inner_text("nav[aria-label=Steps] button[aria-current=step]"))
+    check("questions tagged Missing / Unclear with High first", pg.locator("li[data-label=missing]").count() >= 3 and pg.locator("li[data-label=unclear]").count() >= 2 and pg.locator("li[data-label]").first.inner_text().split("\n")[0].strip() == "High")
+    before = pg.inner_text("text=Clarity:") if pg.locator("text=Clarity:").count() else ""
     chip = pg.locator("[role=group] button:text-is('Clean and minimal')").first
     chip.click()
-    check("chip marked pressed and question tagged Answered", chip.get_attribute("aria-pressed") == "true" and pg.locator("li[data-label] >> text=Answered").count() >= 1)
-    check("clarity score goes up after answering", pg.inner_text("text=Clarity:") != before)
-    pg.fill("textarea[aria-label='Question 1']", "Edited question one?")
+    check("chip pressed and question marked Answered", chip.get_attribute("aria-pressed") == "true" and pg.locator("li[data-label] >> text=Answered").count() >= 1)
+    chip.click()
+    check("tapping the chip again un-answers it", chip.get_attribute("aria-pressed") == "false")
+    chip.click()
+    check("every question has a type-your-own box", pg.locator("textarea[aria-label^='Type your own']").count() >= 3)
+    pg.fill("textarea[aria-label='Question 1']", "Edited question one? What exact date do you need it by?")
     pg.click("text=Copy questions"); pg.wait_for_selector("text=Copied")
     q = pg.evaluate("navigator.clipboard.readText()")
-    check("copy questions numbered + edited + excludes answered", q.startswith("Questions to confirm") and "1. [High] Edited question one?" in q and "What do you mean by \"modern\"" not in q, q[:200])
+    check("copy questions: edited, numbered, answered ones left out", q.startswith("Questions to confirm") and "1. [High] Edited question one? What exact date do you need it by?" in q and "What do you mean by \"modern\"" not in q, q[:200])
+    pg.click("text=Copy as email"); pg.wait_for_selector("text=Copied")
+    check("ask client: email text", pg.evaluate("navigator.clipboard.readText()").startswith("Subject: A few quick questions"))
+    pg.click("text=Copy as chat message"); pg.wait_for_selector("text=Copied")
+    check("ask client: chat text", pg.evaluate("navigator.clipboard.readText()").startswith("Hi! Quick questions"))
 
-    # ---- step 3: brief
-    pg.click("text=Next: build the brief")
-    check("moves to step 3", pg.get_attribute("nav[aria-label=Steps] button:has-text('Send')", "aria-current") == "step")
-    check("chip answer filled into brief with a note", pg.input_value("#f-design") == "Clean and minimal" and pg.locator("text=Selected answer (not from the original request)").count() == 1)
+    # typed answers: AI shortens and finds extra info
+    check("'Use my typed answers' is disabled until something is typed", pg.is_disabled("text=Use my typed answers"))
+    typed_box(pg, "exact date").fill("Maybe around 20 January, and budget about Rs 15,000")
+    check("button enabled after typing", not pg.is_disabled("text=Use my typed answers"))
+    pg.click("text=Use my typed answers")
+    wait_answered(pg, "exact date")
+    row = qrow(pg, "exact date").inner_text()
+    check("typed answer shown as shortened with the original kept", "Your answer:" in row and "you typed" in row and "Maybe around 20 January" in row, row[:300])
+    go(pg, 4)
+    check("brief: deadline holds the tidy short answer", pg.input_value("#f-deadline") == "20 January, and budget about Rs 15,000", pg.input_value("#f-deadline"))
+    check("brief: note says what you typed", "You typed" in pg.inner_text("label[for=f-deadline] + textarea + p"))
+    check("brief: the budget it also found is filled in", pg.input_value("#f-budget") == "Rs 15,000", pg.input_value("#f-budget"))
+    check("brief: extra info is marked as not from the request", "Mentioned in your typed answer" in pg.inner_text("label[for=f-budget] + textarea + p"))
+    check("design chip value is in the brief too", pg.input_value("#f-design") == "Clean and minimal")
+    go(pg, 3)
+    check("the budget question was marked answered by the extra info", qrow(pg, "amount or range").locator("text=Answered").count() == 1)
+    qrow(pg, "exact date").locator("text=Clear answer").click()
+    go(pg, 4)
+    check("clearing a typed answer restores To be confirmed", pg.input_value("#f-deadline") == "To be confirmed", pg.input_value("#f-deadline"))
+    go(pg, 3)
+    # invented number guard (mock returns "99 pages" for this text)
+    typed_box(pg, "Which pages").fill("INVENT 5 pages maybe")
+    pg.click("text=Use my typed answers"); wait_answered(pg, "Which pages")
+    go(pg, 4)
+    check("AI may not invent numbers: the typed words are used instead", pg.input_value("#f-pages") == "INVENT 5 pages maybe", pg.input_value("#f-pages"))
+    go(pg, 3)
+    typed_box(pg, "Who will provide").fill("HTTP500 I will send the photos")
+    pg.click("text=Use my typed answers"); pg.wait_for_selector("text=used exactly as typed")
+    go(pg, 4)
+    check("if the AI fails the typed words are used as they are", pg.input_value("#f-content") == "HTTP500 I will send the photos", pg.input_value("#f-content"))
+
+    # ---------- step 4: draft, before and after
+    ba = pg.locator("section[aria-label='Before and after']")
+    check("draft opens with a Before and After card at the top", ba.count() == 1 and pg.locator("section[aria-label='Before and after']").evaluate("e => e.getBoundingClientRect().top") < pg.locator("section[aria-label='Draft brief']").evaluate("e => e.getBoundingClientRect().top"))
+    check("before = the client's original message", pg.inner_text("[aria-label=Before] p").strip() == bakery)
+    after = pg.inner_text("[aria-label=After] p")
+    check("after = clear final message built from the brief", after.startswith("Here is what we have for your website project:") and "- Features / functions: online ordering" in after and "Still to confirm:" in after, after[:200])
+    check("after marks answers that came from you", "(your answer)" in after)
+    check("after does not carry the vague wording", "modern" not in after and "ASAP" not in after)
     pg.fill("#f-pages", "Home, Menu, Contact")
+    check("after updates live when the brief is edited", "- Pages / sections: Home, Menu, Contact" in pg.inner_text("[aria-label=After] p"))
+    pg.click("section[aria-label='Before and after'] >> text=Copy final message"); pg.wait_for_selector("text=Copied")
+    check("copy final message", pg.evaluate("navigator.clipboard.readText()") == pg.inner_text("[aria-label=After] p"))
     pg.fill("textarea[aria-label='Deliverables checklist']", "[ ] Edited line")
     pg.click("text=Copy brief"); pg.wait_for_selector("text=Copied")
     clip = pg.evaluate("navigator.clipboard.readText()")
@@ -91,55 +151,49 @@ with sync_playwright() as p:
     check("copy brief marks undecided as To be confirmed", "Deadline: To be confirmed" in clip)
     pg.click("text=Copy checklist"); pg.wait_for_selector("text=Copied")
     check("copy checklist has edit", "[ ] Edited line" in pg.evaluate("navigator.clipboard.readText()"))
-    # un-select chip in step 2, restored in step 3
-    go(pg, 2); pg.locator("[role=group] button:text-is('Clean and minimal')").first.click(); go(pg, 3)
-    check("un-selecting restores To be confirmed", pg.input_value("#f-design") == "To be confirmed", pg.input_value("#f-design"))
+    pg.click("text=Copy scope summary"); pg.wait_for_selector("text=Copied")
+    scope = pg.evaluate("navigator.clipboard.readText()")
+    check("scope summary: confirmed only + open list", scope.startswith("SCOPE SUMMARY") and "online ordering" in scope and "Not settled yet" in scope and "modern" not in scope, scope[:200])
+    check("download and print are tucked into More options", not pg.locator("text=Download brief (.md)").is_visible())
+    pg.click("summary:has-text('More options')")
+    with pg.expect_download() as dl:
+        pg.click("text=Download brief (.md)")
+    d = dl.value; md = open(d.path(), encoding="utf-8").read()
+    check("markdown download", d.suggested_filename == "project-brief.md" and "# Project brief (draft)" in md and "Home, Menu, Contact" in md, md[:120])
+    pg.evaluate("window.__printed=0; window.print=()=>{window.__printed++}; 0")
+    pg.click("text=Print / Save as PDF")
+    check("print button calls print", pg.evaluate("window.__printed") == 1)
+    pg.emulate_media(media="print")
+    check("print layout keeps the brief and before/after, hides controls", pg.locator("#f-pages").is_visible() and pg.locator("[aria-label=After]").is_visible() and not pg.locator("text=Copy brief").is_visible() and not pg.locator("nav[aria-label=Steps]").is_visible())
+    pg.emulate_media(media="screen")
 
-    # merge
+    # ---------- merge the client's reply (in Clarify)
+    analyse(pg, bakery); go(pg, 3)
+    pg.fill("textarea[aria-label^='Type your own']:visible >> nth=0", "draft text")  # leave a draft that must survive nothing
     pg.click("summary:has-text('I got the client')")
     pg.fill("textarea[aria-label='Client reply']", "Thanks! Deadline is 20 January. Budget is Rs 25,000.")
     pg.click("text=Merge reply into brief"); pg.wait_for_selector("text=What changed")
     wc = pg.inner_text("[aria-label='What changed']")
     check("merge: change log lists deadline and budget", "20 January" in wc and "Rs 25,000" in wc)
+    check("merge: reply highlighted in its own panel", pg.locator("[aria-label='Client reply highlighted'] mark").count() == 2)
+    check("merge: answered questions removed", qcount(pg, "exact date") == 0 and qcount(pg, "amount or range") == 0 and pg.locator("li[data-label]").count() >= 3)
+    go(pg, 4)
     check("merge: deadline field shows reply quote with source", pg.input_value("#f-deadline") == "20 January (client reply)", pg.input_value("#f-deadline"))
     check("merge: budget field shows reply quote", pg.input_value("#f-budget") == "Rs 25,000 (client reply)")
-    check("merge: user's edit to another field survives", pg.input_value("#f-pages") == "Home, Menu, Contact")
-    check("merge: reply highlighted in its own panel", pg.locator("[aria-label='Client reply highlighted'] mark").count() == 2)
+    check("merge: final message shows the merged values", "- Deadline: 20 January (client reply)" in pg.inner_text("[aria-label=After] p"))
     go(pg, 2)
-    check("merge: answered questions removed", pg.locator("textarea[aria-label^='Question']:has-text('exact date')").count() == 0 and pg.locator("textarea[aria-label^='Question']:has-text('amount or range')").count() == 0)
-    check("merge: items tagged Client reply", pg.locator("text=Client reply").count() >= 2)
+    check("merge: items tagged Client reply (inside Already clear)", pg.locator("details[aria-label='Already clear'] >> text=Client reply").count() >= 2)
     invariant(pg, bakery, "after merge")
     go(pg, 3)
     pg.fill("textarea[aria-label='Client reply']", "no idea yet"); pg.click("text=Merge reply into brief")
     pg.wait_for_selector("text=No answers were found in the reply")
+    go(pg, 4)
     check("merge again restarts from the original", pg.input_value("#f-deadline") == "To be confirmed", pg.input_value("#f-deadline"))
-    check("re-merge keeps edit", pg.input_value("#f-pages") == "Home, Menu, Contact")
 
-    # exports
-    pg.click("text=Copy as email"); pg.wait_for_selector("text=Copied")
-    check("export: email text", pg.evaluate("navigator.clipboard.readText()").startswith("Subject: A few quick questions"))
-    pg.click("text=Copy as chat message"); pg.wait_for_selector("text=Copied")
-    check("export: chat text", pg.evaluate("navigator.clipboard.readText()").startswith("Hi! Quick questions"))
-    check("extra exports are tucked into More options", not pg.locator("text=Copy scope summary").is_visible())
-    pg.click("summary:has-text('More options')")
-    pg.click("text=Copy scope summary"); pg.wait_for_selector("text=Copied")
-    scope = pg.evaluate("navigator.clipboard.readText()")
-    check("export: scope summary confirmed only + open list", scope.startswith("SCOPE SUMMARY") and "online ordering" in scope and "Not settled yet" in scope and "modern" not in scope, scope[:200])
-    with pg.expect_download() as dl:
-        pg.click("text=Download brief (.md)")
-    d = dl.value; md = open(d.path(), encoding="utf-8").read()
-    check("export: markdown download", d.suggested_filename == "project-brief.md" and "# Project brief (draft)" in md and "Home, Menu, Contact" in md, md[:120])
-    pg.evaluate("window.__printed=0; window.print=()=>{window.__printed++}; 0")
-    pg.click("text=Print / Save as PDF")
-    check("export: print button calls print", pg.evaluate("window.__printed") == 1)
-    pg.emulate_media(media="print")
-    check("print layout hides controls but keeps the brief", pg.locator("#f-pages").is_visible() and not pg.locator("text=Merge reply into brief").is_visible() and not pg.locator("text=Copy as email").is_visible())
-    pg.emulate_media(media="screen")
-
-    # re-analyse and model edge cases
+    # ---------- re-analyse and model edge cases
     analyse(pg, "Build a modern website quickly")
-    check("re-analyse replaces results", pg.locator("section[aria-label=Confirmed] li").count() <= 1)
-    check("active reset after re-analyse", pg.locator("mark.ring-2").count() == 0)
+    check("re-analyse replaces results and resets the answers", pg.locator("section[aria-label=Unclear] li").count() >= 2 and pg.locator("mark.ring-2").count() == 0)
+    go(pg, 3); check("new analysis has no leftover answers", pg.locator("li[data-label] >> text=Answered").count() == 0)
     invariant(pg, "Build a modern website quickly", "vague")
     analyse(pg, "Need a site. FAKEQUOTE here")
     check("fake AI quote is dropped and reported", pg.locator("text=removed because their quote was not found").count() == 1)
@@ -156,14 +210,16 @@ with sync_playwright() as p:
     check("XSS not executed", pg.evaluate("window.__x") is None)
     invariant(pg, xss, "xss")
     analyse(pg, "a" * 3000)
-    check("long unbroken text does not overflow page (desktop)", no_overflow(pg))
+    check("long unbroken text does not overflow (review)", no_overflow(pg))
+    go(pg, 4); check("long unbroken text does not overflow (draft with before/after)", no_overflow(pg))
     hing = "Bhai mujhe apne gym ke liye ek simple website chahiye, 5 pages ke saath, 20 January tak ready chahiye."
     analyse(pg, hing); invariant(pg, hing, "hinglish")
-    check("Hinglish confirmed 5 pages", pg.locator("section[aria-label=Confirmed] li:has-text('5 pages')").count() == 1)
+    pg.click("summary:has-text('Already clear')")
+    check("Hinglish confirmed 5 pages", pg.locator("details[aria-label='Already clear'] li:has-text('5 pages')").count() == 1)
     emoji = "Need a 🚀 website with café menu – ready ASAP… “quotes”"
     analyse(pg, emoji); invariant(pg, emoji, "unicode")
 
-    # conflicts shown only on request
+    # conflicts only on request
     analyse(pg, "Need a simple website with 8 pages ASAP")
     check("conflicts hidden until asked", pg.locator("section[aria-label=Conflicts]").count() == 0)
     btn = pg.locator("button:has-text('Show conflicts')")
@@ -174,46 +230,53 @@ with sync_playwright() as p:
     for _ in range(n): pg.locator("section[aria-label=Conflicts] >> text=Dismiss").first.click()
     check("conflicts can be dismissed", n >= 1 and pg.locator("text=No conflicts left").count() == 1)
     analyse(pg, "Online store for 50 products, pay by UPI, ready by 20 January")
-    go(pg, 3)
+    go(pg, 4)
     check("online store type: payments and products fields", pg.locator("#f-payments").count() == 1 and pg.locator("#f-products").count() == 1)
 
-    # ---- dark mode
+    # ---------- dark mode
     pg.click("button[aria-label='Dark mode']")
-    check("dark mode on: html class and dark background", pg.evaluate("document.documentElement.classList.contains('dark')") and pg.evaluate("getComputedStyle(document.body).backgroundColor") in ("rgb(9, 9, 11)", "rgb(10, 10, 10)"), pg.evaluate("getComputedStyle(document.body).backgroundColor"))
-    check("dark mode: text is light", pg.evaluate("getComputedStyle(document.body).color") in ("rgb(244, 244, 245)", "rgb(250, 250, 250)"), pg.evaluate("getComputedStyle(document.body).color"))
-    check("dark mode: toggle says Light mode and is pressed", pg.get_attribute("button[aria-label='Dark mode']", "aria-pressed") == "true" and "Light mode" in pg.inner_text("button[aria-label='Dark mode']"))
+    check("dark mode on: dark background", pg.evaluate("document.documentElement.classList.contains('dark')") and pg.evaluate("getComputedStyle(document.body).backgroundColor") in ("rgb(9, 9, 11)", "rgb(10, 10, 10)"), pg.evaluate("getComputedStyle(document.body).backgroundColor"))
+    check("dark mode: text is light", pg.evaluate("getComputedStyle(document.body).color") in ("rgb(244, 244, 245)", "rgb(250, 250, 250)"))
     pg.reload()
-    check("dark mode survives reload (no flash)", pg.evaluate("document.documentElement.classList.contains('dark')"))
-    analyse(pg, bakery); go(pg, 2)
+    check("dark mode survives reload", pg.evaluate("document.documentElement.classList.contains('dark')"))
+    analyse(pg, bakery)
     pg.screenshot(path="/tmp/final_dark_step2.png", full_page=True)
-    go(pg, 3); pg.screenshot(path="/tmp/final_dark_step3.png", full_page=True)
+    go(pg, 3); pg.locator("[role=group] button:text-is('Clean and minimal')").first.click(); pg.screenshot(path="/tmp/final_dark_step3.png", full_page=True)
+    go(pg, 4); pg.screenshot(path="/tmp/final_dark_step4.png", full_page=True)
     pg.click("button[aria-label='Dark mode']")
     check("light mode restored", not pg.evaluate("document.documentElement.classList.contains('dark')"))
-    analyse(pg, bakery); pg.locator("mark").first.click()
-    pg.screenshot(path="/tmp/final_light_step2.png", full_page=True)
-    go(pg, 3); pg.screenshot(path="/tmp/final_light_step3.png", full_page=True)
+    analyse(pg, bakery); pg.screenshot(path="/tmp/final_light_step2.png", full_page=True)
+    go(pg, 3)
+    typed_box(pg, "exact date").fill("Maybe around 20 January, and budget about Rs 15,000")
+    pg.click("text=Use my typed answers"); wait_answered(pg, "exact date")
+    pg.screenshot(path="/tmp/final_light_step3.png", full_page=True)
+    go(pg, 4); pg.screenshot(path="/tmp/final_light_step4.png", full_page=True)
     check("desktop: no console/page errors", not errors, errors)
 
-    # ---- phone
+    # ---------- phone
     mctx = b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
     m = mctx.new_page(); merr = []
     m.on("console", lambda x: merr.append(x.text) if x.type == "error" else None)
     m.goto(BASE)
     check("mobile step 1: no overflow", no_overflow(m))
     analyse(m, bakery)
-    check("mobile step 2: summary and questions visible, no overflow", m.locator("[aria-label=Summary]").is_visible() and m.locator("li[data-label]").first.is_visible() and no_overflow(m))
+    check("mobile step 2: summary and problems visible, no overflow", m.locator("[aria-label=Summary]").is_visible() and m.locator("section[aria-label=Missing] li").first.is_visible() and no_overflow(m))
     m.screenshot(path="/tmp/final_mobile_step2.png", full_page=True)
-    m.click("text=Next: build the brief")
-    check("mobile step 3: brief and send visible, no overflow", m.locator("#f-pages").is_visible() and m.locator("text=Copy as email").is_visible() and no_overflow(m))
+    m.click("text=Next: clarify")
+    check("mobile step 3: questions, typing box and ask-client visible, no overflow", m.locator("li[data-label]").first.is_visible() and m.locator("textarea[aria-label^='Type your own']").first.is_visible() and m.locator("text=Copy as email").is_visible() and no_overflow(m))
     m.screenshot(path="/tmp/final_mobile_step3.png", full_page=True)
+    m.click("text=Next: see the draft")
+    check("mobile step 4: before/after and brief visible, no overflow", m.locator("[aria-label=After]").is_visible() and m.locator("#f-pages").is_visible() and no_overflow(m))
+    m.screenshot(path="/tmp/final_mobile_step4.png", full_page=True)
     analyse(m, "a" * 3000)
-    check("mobile: long text no overflow (step 2)", no_overflow(m))
-    go(m, 3); check("mobile: long text no overflow (step 3)", no_overflow(m))
+    for n_ in (3, 4):
+        go(m, n_); check(f"mobile: long text no overflow (step {n_})", no_overflow(m))
     m.click("button[aria-label='Dark mode']")
-    go(m, 2); check("mobile dark: no overflow", no_overflow(m))
+    for n_ in (2, 3, 4):
+        go(m, n_); check(f"mobile dark: no overflow (step {n_})", no_overflow(m))
     check("mobile: no console errors", not merr, merr)
 
-    # ---- API
+    # ---------- API
     check("API rejects too-short text", post("/api/analyse", {"text": "hi"})[0] == 400)
     check("API rejects >4000 chars", post("/api/analyse", {"text": "x" * 4001})[0] == 400)
     check("API rejects bad JSON body", post("/api/analyse", b"{not json", raw=True)[0] == 400)
@@ -225,6 +288,9 @@ with sync_playwright() as p:
     sm, dm = post("/api/merge", {"request": bakery, "reply": "Deadline is 20 January", "analysis": d})
     check("merge API works and returns changes", sm == 200 and any("20 January" in c for c in dm.get("changes", [])))
     check("merge API rejects empty reply / bad analysis / bad body", post("/api/merge", {"request": bakery, "reply": "", "analysis": d})[0] == 400 and post("/api/merge", {"request": bakery, "reply": "ok ok", "analysis": {"x": 1}})[0] == 400 and post("/api/merge", b"nope", raw=True)[0] == 400)
+    sa, da = post("/api/answers", {"projectType": "website", "answers": [{"id": "q1", "topic": "deadline", "question": "When?", "answer": "Maybe around 20 January"}]})
+    check("answers API shortens and returns results", sa == 200 and da["results"][0]["short"] == "20 January", da)
+    check("answers API rejects empty / too long / too many / bad type", post("/api/answers", {"projectType": "website", "answers": []})[0] == 400 and post("/api/answers", {"projectType": "website", "answers": [{"id": "q1", "question": "x", "answer": "y" * 501}]})[0] == 400 and post("/api/answers", {"projectType": "nope", "answers": [{"id": "q1", "question": "x", "answer": "y"}]})[0] == 400 and post("/api/answers", {"projectType": "website", "answers": [{"id": f"q{i}", "question": "x", "answer": "y"} for i in range(13)]})[0] == 400)
     b.close()
 
 print("\n".join(log)); print("\n".join(fails)); print(f"\n{len(log)} passed, {len(fails)} failed")

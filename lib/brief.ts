@@ -5,6 +5,12 @@ export interface BriefField { key: string; label: string; value: string; note?: 
 
 export const TBC = "To be confirmed";
 
+/** Notes shown under a brief field when its value came from the user instead of the request. */
+export const NOTE_PICKED = "Selected answer (not from the original request)";
+export const NOTE_TYPED = "You typed";
+export const NOTE_ALSO = "Mentioned in your typed answer (not from the original request)";
+export const isUserAnswerNote = (n?: string) => !!n && (n.startsWith("Selected answer") || n.startsWith(NOTE_TYPED) || n.startsWith("Mentioned in your typed"));
+
 /** Exact quote, marked when it came from the client's reply rather than the original request. */
 function withSource(i: Item): string {
   return i.origin === "reply" ? `${i.quote!} (client reply)` : i.quote!;

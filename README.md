@@ -5,14 +5,16 @@ Paste a vague client project request and get a draft brief: what is **Confirmed*
 Built for the TryHackingMe hackathon (Round 2). Team Legacy (solo): Soham Vishwanath Waingade.
 
 ![Review step](docs/screenshot-desktop.png)
-![Send step](docs/screenshot-send.png)
+![Clarify step](docs/screenshot-clarify.png)
+![Draft step (before and after)](docs/screenshot-send.png)
 ![Dark mode](docs/screenshot-dark.png)
 
 ## What it does
-Three simple steps: **1 Paste**, **2 Review**, **3 Send**. Light and dark themes (the switch is top right; your choice is remembered).
+Four simple steps: **1 Paste**, **2 Review** (problems only), **3 Clarify** (answer the questions), **4 Draft** (before / after and the brief). Light and dark themes (the switch is top right; your choice is remembered).
 
 - **Core:** paste request, review (Confirmed / Unclear / Missing with quotes), editable brief and checklist, prioritised questions, copy buttons, clarity score, sample requests, phone layout.
-- **Missing and vague points** are shown as questions with tappable answers, so there is one list to work through.
+- **Clarify step:** every missing or vague point becomes a question. Tap an answer, or **type it in your own words**. The AI shortens what you typed (it may not add numbers or facts) and picks out any other details in it, such as a budget mentioned in a deadline answer. If the AI is down, your words are used as typed.
+- **Before / After:** the Draft opens with the client's original message next to a clear final message built only from confirmed quotes and your answers (marked "your answer").
 - **Contradiction flags** (shown on request): warns when the request pulls in different directions (for example "simple" with 8 pages, "ASAP" with a big scope, "modern" and "classic"). Every flag shows quotes from the text and can be dismissed.
 - **Clickable multiple-choice answers:** tap an answer under a question to fill it into the brief (marked as "Selected answer", not from the request). The clarity score updates.
 - **Answer-merge loop:** paste the client's reply. Answers found in it become Confirmed, quoted from the reply and verified word for word. Answered questions disappear and a "What changed" log is shown.
@@ -35,10 +37,10 @@ Nothing is stored on the server. The API key stays server-side.
 npm install
 cp .env.example .env.local     # then paste your Gemini key (never commit it)
 npm run dev                    # http://localhost:3000
-npm test                       # 23 unit tests
+npm test                       # 27 unit tests
 npm run typecheck && npm run build
 ```
-Browser tests (80+ checks, uses a mock model, no key needed): see `tests/e2e/README.md`.
+Browser tests (100+ checks, uses a mock model, no key needed): see `tests/e2e/README.md`.
 
 ## Environment variables
 | Name | Purpose |
@@ -54,7 +56,7 @@ Browser tests (80+ checks, uses a mock model, no key needed): see `tests/e2e/REA
 3. Deploy, then open the link in an incognito window to check it works with no sign-in.
 
 ## Project layout
-`app/` pages and API routes (`/api/analyse`, `/api/merge`) | `components/` UI pieces | `lib/` all logic (quote check, rules, flags, merge, exports, score) | `tests/` unit and browser tests.
+`app/` pages and API routes (`/api/analyse`, `/api/merge`, `/api/answers`) | `components/` UI pieces | `lib/` all logic (quote check, rules, flags, merge, exports, score) | `tests/` unit and browser tests.
 
 ## Disclosure
 Libraries: Next.js, React, Tailwind CSS, Zod, tsx (tests), Playwright (browser tests). AI model inside the product: Google Gemini (set by `GEMINI_MODEL`). No templates or boilerplate beyond the standard Next.js setup.

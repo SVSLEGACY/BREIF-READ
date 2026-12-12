@@ -1,6 +1,6 @@
 # Browser tests
 
-80+ end-to-end checks (three-step flow, dark mode, desktop, phone, copy buttons, exports, answer chips, reply merge, flags, errors, XSS, long text, API limits).
+100+ end-to-end checks (four-step flow, typed answers, before/after, dark mode, desktop, phone, copy buttons, exports, answer chips, reply merge, flags, errors, XSS, long text, API limits).
 They run against a mock Gemini server, so no API key is needed.
 
 ```bash

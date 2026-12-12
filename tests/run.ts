@@ -10,6 +10,9 @@ import { briefToMarkdown, questionsAsChat, questionsAsEmail, scopeSummary } from
 import { computeRisk, computeScore } from "../lib/score";
 import { detectProjectType } from "../lib/rules";
 import { parseModelOutput, type Item } from "../lib/types";
+import { interpretAnswers, safeShort } from "../lib/answers";
+import { finalMessage } from "../lib/final";
+import { NOTE_PICKED } from "../lib/brief";
 
 let passed = 0;
 async function t(name: string, fn: () => void | Promise<void>) {
@@ -256,6 +259,52 @@ async function t(name: string, fn: () => void | Promise<void>) {
   await t("Hinglish and Devanagari vague words are flagged", () => {
     const w = scanVague("Mujhe jaldi chahiye, sasta ho. मुझे जल्दी चाहिए").map((x) => x.quote);
     assert.deepEqual(w, ["jaldi", "sasta", "जल्दी"]);
+  });
+
+
+  await t("answers: shortening may not add numbers or grow; falls back to the typed words", () => {
+    const typed = "umm maybe around 10 pages or so I think";
+    assert.equal(safeShort(typed, "About 10 pages"), "About 10 pages");
+    assert.equal(safeShort(typed, "99 pages"), "umm maybe around 10 pages or so I think"); // invented number
+    assert.equal(safeShort(typed, "x".repeat(200)), typed);
+    assert.equal(safeShort(typed, ""), typed);
+  });
+
+  await t("answers: AI result is used, extras are verified, own and off-list topics are ignored", async () => {
+    const typed = "Maybe around 20 January, and budget about Rs 15,000";
+    const out = await interpretAnswers([{ id: "q1", topic: "deadline", question: "Deadline?", answer: typed }], "website", async () => ({
+      answers: [{ id: "q1", short: "20 January", also: [
+        { topic: "budget", quote: "Rs 15,000" },
+        { topic: "budget", quote: "Rs 99,999" },   // not in the text: dropped
+        { topic: "deadline", quote: "20 January" }, // same topic as the question: ignored
+        { topic: "payments", quote: "budget" },     // not in the website checklist: ignored
+      ] }],
+    }));
+    assert.equal(out.results[0].short, "20 January");
+    assert.deepEqual(out.results[0].also, [{ topic: "budget", value: "Rs 15,000" }]);
+    assert.equal(out.notice, undefined);
+  });
+
+  await t("answers: without a model the typed words are kept and extras found by rules", async () => {
+    delete process.env.GEMINI_API_KEY;
+    const out = await interpretAnswers([{ id: "q1", topic: "deadline", question: "Deadline?", answer: "20 January, budget Rs 15,000" }], "website");
+    assert.equal(out.results[0].short, "20 January, budget Rs 15,000");
+    assert.ok(out.results[0].also.some((a) => a.topic === "budget" && a.value.includes("15,000")));
+    assert.ok(out.notice && /as typed/.test(out.notice));
+  });
+
+  await t("final message: confirmed lines, your answers marked, open items listed", async () => {
+    const a = await analyse("Need a modern website with online ordering");
+    const { fields } = buildBrief(a);
+    const f2 = fields.map((f) => (f.key === "deadline" ? { ...f, value: "20 January", note: NOTE_PICKED } : f));
+    const msg = finalMessage(a, f2);
+    assert.ok(msg.startsWith("Here is what we have for your website project:"));
+    assert.ok(msg.includes("- Features / functions: online ordering"));
+    assert.ok(msg.includes("- Deadline: 20 January (your answer)"));
+    assert.ok(msg.includes("Still to confirm:") && msg.includes("- Budget"));
+    assert.ok(!msg.includes("modern"));
+    const all = finalMessage(a, f2.map((f) => ({ ...f, value: f.value === "To be confirmed" ? "x" : f.value })));
+    assert.ok(all.includes("Everything is confirmed"));
   });
 
   console.log(`\n${passed} tests passed`);

@@ -1,28 +1,35 @@
 "use client";
 import type { Question } from "@/lib/types";
 
-/** Everything still to decide: Missing and vague points, as questions with tappable answers. */
+/** Questions with tappable answers, plus a box to type the answer in your own words. */
 export default function QuestionsPanel({
-  questions, answers, labelFor, onEdit, onPick,
+  questions, answers, typed, notes, labelFor, onEdit, onPick, onType, onClear,
 }: {
   questions: Question[];
   answers: Record<string, string>;
+  typed: Record<string, string>;
+  notes: Record<string, string>;
   labelFor: (q: Question) => "missing" | "unclear";
   onEdit: (idx: number, value: string) => void;
   onPick: (q: Question, option: string) => void;
+  onType: (q: Question, value: string) => void;
+  onClear: (q: Question) => void;
 }) {
   if (!questions.length) return <p className="muted text-sm">Nothing left to decide. Nice.</p>;
   return (
     <ol className="space-y-3">
       {questions.map((q, idx) => {
         const label = labelFor(q);
-        const answered = !!answers[q.id] && answers[q.id] !== "Not sure";
+        const ans = answers[q.id];
+        const answered = !!ans && ans !== "Not sure";
+        const isTyped = answered && !!notes[q.id];
         return (
           <li key={q.id} data-label={label} className={`rounded-lg border p-2.5 ${answered ? "border-green-600 dark:border-green-500" : "border-zinc-300 dark:border-zinc-700"}`}>
             <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
               <span className={`tag ${q.priority === "High" ? "border-black bg-black text-white dark:border-white dark:bg-white dark:text-black" : "tag-plain"}`}>{q.priority}</span>
               <span className={`tag tag-${label}`}>{label === "missing" ? "Missing" : "Unclear"}</span>
               {answered && <span className="tag tag-confirmed">Answered</span>}
+              {answered && <button onClick={() => onClear(q)} className="ml-auto text-xs font-bold underline">Clear answer</button>}
             </div>
             <textarea
               aria-label={`Question ${idx + 1}`}
@@ -34,7 +41,7 @@ export default function QuestionsPanel({
             {q.options && (
               <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label={`Answers for question ${idx + 1}`}>
                 {q.options.map((o) => {
-                  const on = answers[q.id] === o;
+                  const on = ans === o;
                   return (
                     <button
                       key={o}
@@ -48,6 +55,21 @@ export default function QuestionsPanel({
                   );
                 })}
               </div>
+            )}
+            {isTyped ? (
+              <p className="mt-2 text-xs"><span className="font-bold">Your answer:</span> {ans} <span className="muted">(you typed &ldquo;{notes[q.id]}&rdquo;)</span></p>
+            ) : answered && !(q.options ?? []).includes(ans) ? (
+              <p className="mt-2 text-xs"><span className="font-bold">Your answer:</span> {ans} <span className="muted">(found in another answer you typed)</span></p>
+            ) : (
+              <textarea
+                aria-label={`Type your own answer to question ${idx + 1}`}
+                value={typed[q.id] ?? ""}
+                onChange={(e) => onType(q, e.target.value)}
+                rows={1}
+                maxLength={500}
+                placeholder="Or type the answer in your own words. We will tidy it up."
+                className="field mt-2 resize-none"
+              />
             )}
           </li>
         );
