@@ -292,40 +292,38 @@ export default function Home() {
       <Stepper step={step} unlocked={!!analysis} onGo={setStep} />
 
       {step === 1 && (
-        <div className="flex min-h-[calc(100vh-145px)] items-center justify-center pb-8">
-          <section className="card w-full max-w-4xl" aria-label="Paste a request">
-            <label htmlFor="request" className="mb-1.5 block text-sm font-bold">Paste the client&rsquo;s request</label>
-            <textarea
-              id="request"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              rows={7}
-              maxLength={4000}
-              placeholder="Example: Hi, need a modern website for my bakery, simple, with online ordering. Want it ASAP. Budget is flexible."
-              className="field"
-            />
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <label htmlFor="ptype" className="text-xs font-bold">Project type</label>
-                <select id="ptype" value={type} onChange={(e) => setType(e.target.value as ProjectType | "auto")} className="field !w-auto">
-                  <option value="auto">Auto-detect</option>
-                  {Object.entries(TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                </select>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button onClick={loadSample} className="btn-ghost">Try a sample request</button>
-                <button onClick={run} disabled={loading || text.trim().length < 5} className="btn">
-                  {loading ? "Analysing..." : "Analyse request"}
-                </button>
-              </div>
+        <section className="card" aria-label="Paste a request">
+          <label htmlFor="request" className="mb-1.5 block text-sm font-bold">Paste the client&rsquo;s request</label>
+          <textarea
+            id="request"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            rows={11}
+            maxLength={4000}
+            placeholder="Example: Hi, need a modern website for my bakery, simple, with online ordering. Want it ASAP. Budget is flexible."
+            className="field min-h-[240px] lg:min-h-[300px]"
+          />
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <label htmlFor="ptype" className="text-xs font-bold">Project type</label>
+              <select id="ptype" value={type} onChange={(e) => setType(e.target.value as ProjectType | "auto")} className="field !w-auto">
+                <option value="auto">Auto-detect</option>
+                {Object.entries(TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
             </div>
-            {loading && <p role="status" className="muted mt-2 text-xs">Reading the request. This can take up to 20 seconds.</p>}
-            {error && <p role="alert" className="notice mt-2 bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300">{error}</p>}
-            {analysis && (
-              <p className="muted mt-2.5 text-xs">You already have results. <button onClick={() => setStep(2)} className="font-bold underline">Go back to the review</button></p>
-            )}
-          </section>
-        </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button onClick={loadSample} className="btn-ghost">Try a sample request</button>
+              <button onClick={run} disabled={loading || text.trim().length < 5} className="btn">
+                {loading ? "Analysing..." : "Analyse request"}
+              </button>
+            </div>
+          </div>
+          {loading && <p role="status" className="muted mt-2 text-xs">Reading the request. This can take up to 20 seconds.</p>}
+          {error && <p role="alert" className="notice mt-2 bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300">{error}</p>}
+          {analysis && (
+            <p className="muted mt-2.5 text-xs">You already have results. <button onClick={() => setStep(2)} className="font-bold underline">Go back to the review</button></p>
+          )}
+        </section>
       )}
 
       {step === 2 && analysis && visible && score && risk && (
