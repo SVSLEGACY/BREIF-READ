@@ -10,6 +10,15 @@ export type ModelCaller = (text: string, hint: string, mode?: Mode) => Promise<M
 
 export type Draft = Omit<Item, "id">;
 
+/** Normalise model-suggested options so "Not sure" is always available once. */
+function normalizeOptions(options?: string[]): string[] | undefined {
+  if (!options?.length) return undefined;
+  const clean = [...new Set(options.map((o) => o.trim()).filter(Boolean))];
+  if (!clean.length) return undefined;
+  if (!clean.some((o) => o.toLowerCase() === "not sure")) clean.push("Not sure");
+  return clean;
+}
+
 /** Verbatim quote check: keeps items whose quote is in `text`, returns how many were dropped. */
 export function verifyItems(text: string, items: ModelOutput["items"], origin?: "reply"): { kept: Draft[]; dropped: number } {
   const kept: Draft[] = [];
@@ -17,13 +26,37 @@ export function verifyItems(text: string, items: ModelOutput["items"], origin?: 
   for (const m of items) {
     const hit = findQuote(text, m.quote);
     if (!hit) { dropped++; continue; }
+    const meanings = m.label === "unclear" ? normalizeOptions(m.options) : undefined;
     kept.push({
       topic: m.topic, category: m.category, label: m.label, text: m.text,
       quote: hit.exact, why: m.why, start: hit.start, end: hit.end, source: "model",
+      ...(meanings ? { meanings } : {}),
       ...(origin ? { origin } : {}),
     });
   }
   return { kept, dropped };
+}
+
+/** Merge rule-based vague words without duplicating overlapping model Unclear spans. */
+export function mergeVagueWords(text: string, drafts: Draft[], origin?: "reply") {
+  for (const v of scanVague(text)) {
+    const overlap = drafts.find(
+      (x) =>
+        x.label === "unclear" &&
+        x.start !== undefined &&
+        x.end !== undefined &&
+        v.start !== undefined &&
+        v.end !== undefined &&
+        x.start < v.end &&
+        v.start < x.end,
+    );
+    if (!overlap) {
+      drafts.push(origin ? { ...v, origin } : v);
+    } else {
+      if (!overlap.meanings) overlap.meanings = v.meanings;
+      if (!overlap.why) overlap.why = v.why;
+    }
+  }
 }
 
 export async function analyse(
@@ -52,12 +85,8 @@ export async function analyse(
     drafts = fallbackExtract(request);
   }
 
-  // Vague words: add as Unclear unless the model already flagged the same words.
-  for (const v of scanVague(request)) {
-    const d = drafts.find((x) => x.label === "unclear" && x.start === v.start && x.end === v.end);
-    if (!d) drafts.push(v);
-    else if (!d.meanings) d.meanings = v.meanings;
-  }
+  // Vague words: add as Unclear unless the model already flagged an overlapping span.
+  mergeVagueWords(request, drafts);
 
   // Missing decisions: every checklist topic with no confirmed item.
   const checklist = CHECKLISTS[projectType];
@@ -94,6 +123,22 @@ export async function analyse(
   };
 }
 
+const UNCLEAR_COVERS = new Set<Topic>([
+  "deadline", "budget", "design", "pages", "revisions", "content", "hosting", "platform", "done", "payments",
+]);
+
+function unclearQuestion(it: Item): string {
+  const q = it.quote!;
+  switch (it.topic) {
+    case "deadline": return `You wrote "${q}". What exact date do you need it by?`;
+    case "budget": return `You wrote "${q}". What amount or range do you have in mind?`;
+    case "pages": return `You wrote "${q}". Which exact pages or sections do you need?`;
+    case "revisions": return `You wrote "${q}". How many rounds of changes should be included?`;
+    case "content": return `You wrote "${q}". Who will provide the text, photos and logo, and by when?`;
+    default: return `What do you mean by "${q}"?`;
+  }
+}
+
 /** One question per distinct vague word, and one per unsettled topic. Max 10, High first. */
 function buildQuestions(items: Item[], unsettled: Topic[]): Question[] {
   const questions: Question[] = [];
@@ -104,21 +149,17 @@ function buildQuestions(items: Item[], unsettled: Topic[]): Question[] {
     const key = it.quote.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
-    const isDeadline = it.topic === "deadline";
-    const isBudget = it.topic === "budget";
+    const isHigh = it.topic === "deadline" || it.topic === "budget";
+    const options = it.meanings?.length ? it.meanings : TOPIC_INFO[it.topic]?.options;
     questions.push({
       id: `q${questions.length + 1}`,
-      priority: isDeadline || isBudget ? "High" : "Medium",
-      question: isDeadline
-        ? `You wrote "${it.quote}". What exact date do you need it by?`
-        : isBudget
-        ? `You wrote "${it.quote}". What amount or range do you have in mind?`
-        : `What do you mean by "${it.quote}"?`,
-      options: it.meanings,
+      priority: isHigh ? "High" : "Medium",
+      question: unclearQuestion(it),
+      options,
       itemId: it.id,
       topic: it.topic,
     });
-    if (isDeadline || isBudget || it.topic === "design") covered.add(it.topic);
+    if (UNCLEAR_COVERS.has(it.topic)) covered.add(it.topic);
   }
   for (const t of unsettled) {
     if (covered.has(t)) continue;

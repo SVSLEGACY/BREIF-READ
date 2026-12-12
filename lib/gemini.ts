@@ -3,7 +3,11 @@ import { REPLY_ADDENDUM, SYSTEM_PROMPT, userPrompt } from "./prompt";
 import { ANSWERS_SYSTEM_PROMPT, parseAnswerOutput, type AnswerInput, type AnswerModelOutput } from "./answerSchema";
 
 export class ModelUnavailable extends Error {
-  constructor(public reason: "no_key" | "failed", message: string) {
+  constructor(
+    public reason: "no_key" | "failed",
+    message: string,
+    public status?: number,
+  ) {
     super(message);
   }
 }
@@ -15,11 +19,13 @@ function extractJson(raw: string): unknown {
   return JSON.parse(cleaned);
 }
 
+const FALLBACK_CANDIDATES = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite"];
+
 /** One call to Gemini that must return JSON. Throws ModelUnavailable for missing key or API errors. */
-async function callJsonOnce(system: string, user: string): Promise<unknown> {
+async function callJsonOnce(system: string, user: string, modelOverride?: string): Promise<unknown> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new ModelUnavailable("no_key", "GEMINI_API_KEY is not set");
-  const model = process.env.GEMINI_MODEL || "gemini-flash-latest";
+  const model = modelOverride || process.env.GEMINI_MODEL || "gemini-flash-latest";
   const base = process.env.GEMINI_BASE_URL || "https://generativelanguage.googleapis.com";
   const url = `${base}/v1beta/models/${model}:generateContent`;
 
@@ -36,7 +42,7 @@ async function callJsonOnce(system: string, user: string): Promise<unknown> {
       }),
       signal: ctrl.signal,
     });
-    if (!res.ok) throw new ModelUnavailable("failed", `Model API returned ${res.status}`);
+    if (!res.ok) throw new ModelUnavailable("failed", `Model API returned ${res.status}`, res.status);
     const data = await res.json();
     const parts: { text?: string }[] = data?.candidates?.[0]?.content?.parts ?? [];
     return extractJson(parts.map((p) => p.text ?? "").join(""));
@@ -45,15 +51,23 @@ async function callJsonOnce(system: string, user: string): Promise<unknown> {
   }
 }
 
-/** Calls the model, validates with `parse`, and retries once if the output is not usable. */
+/** Calls the model, validates with `parse`, and retries once (switching to a Flash-Lite fallback on 429/503/timeout). */
 async function callValidated<T>(system: string, user: string, parse: (raw: unknown) => T): Promise<T> {
-  const attempt = async () => parse(await callJsonOnce(system, user));
+  const primary = process.env.GEMINI_MODEL || "gemini-flash-latest";
+  const configuredFallback = process.env.GEMINI_FALLBACK_MODEL;
+  const alts = [configuredFallback, ...FALLBACK_CANDIDATES].filter(
+    (m): m is string => Boolean(m && m !== primary),
+  );
   try {
-    return await attempt();
+    return parse(await callJsonOnce(system, user, primary));
   } catch (e) {
     if (e instanceof ModelUnavailable && e.reason === "no_key") throw e;
+    const isCapacity =
+      (e instanceof ModelUnavailable && (e.status === 429 || e.status === 503 || e.status === 504)) ||
+      (e instanceof Error && e.name === "AbortError");
+    const retryModel = isCapacity && alts.length > 0 ? alts[0] : primary;
     try {
-      return await attempt();
+      return parse(await callJsonOnce(system, user, retryModel));
     } catch (e2) {
       if (e2 instanceof ModelUnavailable) throw e2;
       throw new ModelUnavailable("failed", "Model output was not valid");

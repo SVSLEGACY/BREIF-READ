@@ -14,6 +14,7 @@ export default function HighlightedText({
   marked.forEach((i) => { cuts.add(i.start!); cuts.add(i.end!); });
   const points = [...cuts].sort((a, b) => a - b);
 
+  const seenIds = new Set<string>();
   const pieces = [];
   for (let k = 0; k < points.length - 1; k++) {
     const a = points[k], b = points[k + 1];
@@ -21,11 +22,16 @@ export default function HighlightedText({
     covering.sort((x, y) => (x.end! - x.start!) - (y.end! - y.start!));
     const primary = covering[0];
     const isActive = !!activeId && covering.some((c) => c.id === activeId);
+    let markId: string | undefined;
+    if (primary && !seenIds.has(primary.id)) {
+      seenIds.add(primary.id);
+      markId = `mark-${primary.id}`;
+    }
     pieces.push(
       primary ? (
         <mark
           key={k}
-          id={`mark-${primary.id}`}
+          id={markId}
           onClick={() => onSelect(primary.id)}
           className={`cursor-pointer rounded-sm ${primary.label === "unclear" ? "mark-unclear" : "mark-confirmed"} ${isActive ? "ring-2 ring-black dark:ring-white" : ""}`}
         >

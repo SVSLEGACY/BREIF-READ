@@ -1,7 +1,7 @@
-import { verifyItems, type Draft, type ModelCaller } from "./analyse";
+import { mergeVagueWords, verifyItems, type Draft, type ModelCaller } from "./analyse";
 import { computeFlags } from "./contradictions";
 import { callGemini, ModelUnavailable } from "./gemini";
-import { fallbackExtract, scanVague } from "./rules";
+import { fallbackExtract } from "./rules";
 import { computeScore } from "./score";
 import { CHECKLISTS, TOPIC_INFO } from "./topics";
 import type { Analysis, Item, Topic } from "./types";
@@ -35,9 +35,7 @@ export async function mergeReply(
     drafts = fallbackExtract(reply).map((d) => ({ ...d, origin: "reply" as const }));
   }
   // Vague words in the reply are still vague.
-  for (const v of scanVague(reply)) {
-    if (!drafts.some((d) => d.start === v.start && d.end === v.end)) drafts.push({ ...v, origin: "reply" });
-  }
+  mergeVagueWords(reply, drafts, "reply");
 
   const replyItems: Item[] = drafts
     .filter((d) => d.start !== undefined)

@@ -16,7 +16,7 @@ export default function ThemeToggle() {
   }, []);
 
   function toggle() {
-    const next = !dark;
+    const next = !document.documentElement.classList.contains("dark");
     setDark(next);
     document.documentElement.classList.toggle("dark", next);
     try { localStorage.setItem("theme", next ? "dark" : "light"); } catch { /* private mode: ignore */ }

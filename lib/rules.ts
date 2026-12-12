@@ -15,6 +15,10 @@ export const VAGUE_WORDS: VagueWord[] = [
   { re: /\buser-friendly\b/gi, topic: "features", why: "'User-friendly' is not testable without a goal.", meanings: ["Works well on phones", "Easy for older users", "Few clicks to finish a task", "Not sure"] },
   { re: /\b(flexible|cheap|affordable|low[- ]cost)\b/gi, topic: "budget", why: "No amount is given.", meanings: ["A fixed amount I will share", "A range I will share", "Pay per phase", "Not sure"] },
   { re: /\b(basic|minimal)\b/gi, topic: "features", why: "'Basic' does not say which features are included.", meanings: ["Only the listed features", "Core features only", "Not sure"] },
+  { re: /\b(cool|awesome|stylish|sleek|trendy|aesthetic|stunning|unique)\b/gi, topic: "design", why: "This is a subjective style opinion, not a clear visual spec.", meanings: ["Dark and sleek", "Clean and minimal", "Bold and colourful", "Like a site I will share", "Not sure"] },
+  { re: /\b(multiple|several|many|lots of|various)\b/gi, topic: "features", why: "Does not specify how many or which exact items are needed.", meanings: ["2-3 key items", "4-6 items", "I will list each one", "Not sure"] },
+  { re: /\banimations?\b/gi, topic: "design", why: "Does not specify how many animations or how complex they should be.", meanings: ["Subtle hover & fade effects", "Scroll animations", "Custom interactive motion", "Not sure"] },
+  { re: /\b(best|top[- ]notch|world[- ]class)\b/gi, topic: "design", why: "Quality is subjective unless tied to examples or clear criteria.", meanings: ["Match a reference site", "Polished standard UI", "Not sure"] },
   // Hinglish (Hindi written in English letters) and Devanagari
   { re: /\b(jaldi|jldi|turant|fatafat)\b/gi, topic: "deadline", why: "'Jaldi' (quickly) is not a date.", meanings: ["Within 3 days", "Within a week", "A fixed date I will share", "Not sure"] },
   { re: /\b(achha|accha|acha|badhiya|mast|zabardast)\b/gi, topic: "design", why: "This is an opinion about quality, not a measurable requirement.", meanings: ["Similar to a site I will share", "Follows my brand colours", "Designer's choice", "Not sure"] },
@@ -82,6 +86,7 @@ export function fallbackExtract(text: string): Omit<Item, "id">[] {
   add(/\b\d+(\.\d+)?\s?(k|hazaar|lakh|lac)\b/gi, "budget", "constraint", "Budget");
   add(/\b(upi|razorpay|stripe|paypal|cash on delivery|cod|net banking|credit card|debit card|card payments?)\b/gi, "payments", "feature", "Payment method");
   add(/\b\d+\+?\s*(products|items|skus)\b/gi, "products", "deliverable", "Catalogue size");
+  add(/\b(\d+|one|two|three|four|five)\s+(rounds?\s+of\s+(changes?|revisions?)|revisions?)\b/gi, "revisions", "constraint", "Revisions");
 
   return out;
 }

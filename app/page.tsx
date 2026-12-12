@@ -1,5 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
+import AutoTextarea from "@/components/AutoTextarea";
 import CopyButton from "@/components/CopyButton";
 import AskClient from "@/components/AskClient";
 import BeforeAfter from "@/components/BeforeAfter";
@@ -443,12 +444,11 @@ export default function Home() {
                   {fields.map((f, idx) => (
                     <div key={f.key}>
                       <label htmlFor={`f-${f.key}`} className="block text-xs font-bold">{f.label}</label>
-                      <textarea
+                      <AutoTextarea
                         id={`f-${f.key}`}
                         value={f.value}
-                        rows={Math.max(1, Math.ceil(f.value.length / 36))}
                         onChange={(e) => setFields(fields.map((x, j) => (j === idx ? { ...x, value: e.target.value } : x)))}
-                        className={`field resize-none ${f.value === TBC ? "text-red-700 dark:text-red-400" : ""}`}
+                        className={`field ${f.value === TBC ? "text-red-700 dark:text-red-400" : ""}`}
                       />
                       {f.note && <p className="muted text-[11px]">{f.note}</p>}
                     </div>
@@ -459,12 +459,11 @@ export default function Home() {
                     <h3 className="text-sm font-extrabold">Deliverables checklist</h3>
                     <CopyButton label="Copy checklist" getText={() => `DELIVERABLES CHECKLIST\n${checklist}`} />
                   </div>
-                  <textarea
+                  <AutoTextarea
                     aria-label="Deliverables checklist"
                     value={checklist}
                     onChange={(e) => { setChecklist(e.target.value); setChecklistEdited(true); }}
-                    rows={Math.max(3, checklist.split("\n").length)}
-                    className="field"
+                    className="field min-h-[76px]"
                   />
                 </div>
               </div>

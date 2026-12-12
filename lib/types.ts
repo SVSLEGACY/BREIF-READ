@@ -23,6 +23,7 @@ export const ModelItemSchema = z.object({
   text: z.string().min(1).max(200),
   quote: z.string().min(1).max(400),
   why: z.string().max(300).catch(""),
+  options: z.array(z.string().min(1).max(60)).max(5).optional(),
 });
 export type ModelItem = z.infer<typeof ModelItemSchema>;
 

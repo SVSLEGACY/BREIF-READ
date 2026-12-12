@@ -47,7 +47,7 @@ const STYLE_CONFLICTS: [RegExp, RegExp][] = [
   [/\b(cheap|affordable|low[- ]cost)\b/i, /\b(premium|luxury|high[- ]end)\b/i],
 ];
 
-const SIMPLE = /\b(simple|basic|minimal|small|sasta|simple)\b/i;
+const SIMPLE = /\b(simple|basic|minimal|small|sasta)\b/i;
 const RUSH = /\b(asap|quickly|quick|urgent|urgently|soon|fast|jaldi|turant)\b/i;
 const CHEAP = /\b(cheap|affordable|low[- ]cost|sasta|sasti)\b/i;
 const ONE_PAGE = /\b(one|single|1)[- ]page\b/i;

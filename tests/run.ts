@@ -307,5 +307,62 @@ async function t(name: string, fn: () => void | Promise<void>) {
     assert.ok(all.includes("Everything is confirmed"));
   });
 
+  await t("overlapping model unclear phrase suppresses duplicate vague-word item", async () => {
+    const req = "Need a website. Budget is flexible.";
+    const a = await analyse(req, "website", async () => ({
+      projectType: "website",
+      items: [
+        { topic: "budget", category: "decision", label: "unclear", text: "The budget is flexible", quote: "Budget is flexible", why: "No amount given." },
+      ],
+    }));
+    const budgetUnclear = a.items.filter((i) => i.topic === "budget" && i.label === "unclear");
+    assert.equal(budgetUnclear.length, 1);
+    assert.equal(budgetUnclear[0].quote, "Budget is flexible");
+    assert.ok(budgetUnclear[0].meanings && budgetUnclear[0].meanings.length > 0);
+  });
+
+  await t("model options and topic-smart unclear questions suppress duplicate topic questions", async () => {
+    const req = "I need a website like Netflix with a few pages and flexible revisions.";
+    const a = await analyse(req, "website", async () => ({
+      projectType: "website",
+      items: [
+        { topic: "design", category: "decision", label: "unclear", text: "Netflix look", quote: "like Netflix", why: "Reference could mean style or streaming.", options: ["Dark grid layout", "Full video streaming"] },
+        { topic: "pages", category: "deliverable", label: "unclear", text: "Unspecified page list", quote: "a few pages", why: "Count and page names are missing." },
+        { topic: "revisions", category: "decision", label: "unclear", text: "Unclear revisions", quote: "flexible revisions", why: "Round count is not stated." },
+      ],
+    }));
+    const qDesign = a.questions.find((q) => q.topic === "design");
+    assert.ok(qDesign?.options?.includes("Dark grid layout") && qDesign.options.includes("Not sure"));
+    assert.equal(a.questions.filter((q) => q.topic === "pages").length, 1);
+    assert.equal(a.questions.filter((q) => q.topic === "revisions").length, 1);
+  });
+
+  await t("Gemini path: 503 on primary model falls back to Flash-Lite model", async () => {
+    process.env.GEMINI_API_KEY = "test-key";
+    process.env.GEMINI_MODEL = "gemini-flash-latest";
+    const realFetch = globalThis.fetch;
+    const urls: string[] = [];
+    globalThis.fetch = (async (url: unknown) => {
+      urls.push(String(url));
+      if (urls.length === 1) return { ok: false, status: 503, json: async () => ({}) } as any;
+      const payload = JSON.stringify({
+        projectType: "website",
+        items: [{ topic: "features", category: "feature", label: "confirmed", text: "Online ordering", quote: "online ordering", why: "" }],
+      });
+      return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: payload }] } }] }) } as any;
+    }) as any;
+    try {
+      const a = await analyse(SAMPLES[1].text);
+      assert.equal(urls.length, 2);
+      assert.ok(urls[0].includes("gemini-flash-latest"));
+      assert.ok(urls[1].includes("gemini-flash-lite-latest"));
+      assert.equal(a.usedFallback, false);
+    } finally {
+      globalThis.fetch = realFetch;
+      delete process.env.GEMINI_API_KEY;
+      delete process.env.GEMINI_MODEL;
+    }
+  });
+
   console.log(`\n${passed} tests passed`);
 })();

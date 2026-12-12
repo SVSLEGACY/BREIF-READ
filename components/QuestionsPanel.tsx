@@ -1,4 +1,5 @@
 "use client";
+import AutoTextarea from "./AutoTextarea";
 import type { Question } from "@/lib/types";
 
 /** Questions with tappable answers, plus a box to type the answer in your own words. */
@@ -29,14 +30,13 @@ export default function QuestionsPanel({
               <span className={`tag ${q.priority === "High" ? "border-black bg-black text-white dark:border-white dark:bg-white dark:text-black" : "tag-plain"}`}>{q.priority}</span>
               <span className={`tag tag-${label}`}>{label === "missing" ? "Missing" : "Unclear"}</span>
               {answered && <span className="tag tag-confirmed">Answered</span>}
-              {answered && <button onClick={() => onClear(q)} className="ml-auto text-xs font-bold underline">Clear answer</button>}
+              {answered && <button type="button" onClick={() => onClear(q)} className="ml-auto text-xs font-bold underline">Clear answer</button>}
             </div>
-            <textarea
+            <AutoTextarea
               aria-label={`Question ${idx + 1}`}
               value={q.question}
-              rows={Math.max(1, Math.ceil(q.question.length / 78))}
               onChange={(e) => onEdit(idx, e.target.value)}
-              className="field resize-none"
+              className="field"
             />
             {q.options && (
               <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label={`Answers for question ${idx + 1}`}>
@@ -61,14 +61,13 @@ export default function QuestionsPanel({
             ) : answered && !(q.options ?? []).includes(ans) ? (
               <p className="mt-1.5 text-xs"><span className="font-bold">Your answer:</span> {ans} <span className="muted">(found in another answer you typed)</span></p>
             ) : (
-              <textarea
+              <AutoTextarea
                 aria-label={`Type your own answer to question ${idx + 1}`}
                 value={typed[q.id] ?? ""}
                 onChange={(e) => onType(q, e.target.value)}
-                rows={1}
                 maxLength={500}
                 placeholder="Or type the answer in your own words. We will tidy it up."
-                className="field mt-1.5 resize-none"
+                className="field mt-1.5"
               />
             )}
           </li>
