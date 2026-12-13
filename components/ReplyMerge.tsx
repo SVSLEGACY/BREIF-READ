@@ -20,7 +20,7 @@ export default function ReplyMerge({
           rows={3}
           maxLength={3000}
           placeholder="Example: Deadline is 20 January. Budget is Rs 25,000. Minimal style please."
-          className="field"
+          className="field resize-none"
         />
         <button type="button" onClick={onMerge} disabled={merging || reply.trim().length < 2} className="btn mt-2">
           {merging ? "Merging..." : "Merge reply into brief"}

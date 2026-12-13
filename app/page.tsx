@@ -298,7 +298,7 @@ export default function Home() {
             rows={11}
             maxLength={4000}
             placeholder="Example: Hi, need a modern website for my bakery, simple, with online ordering. Want it ASAP. Budget is flexible."
-            className="field min-h-[240px] lg:min-h-[300px]"
+            className="field min-h-[240px] resize-none lg:min-h-[300px]"
           />
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
