@@ -279,7 +279,7 @@ export default function Home() {
     <main className="mx-auto max-w-7xl px-4 py-3 sm:px-6">
       <header className="mb-2.5 flex items-center justify-between gap-3">
         <div className="flex flex-wrap items-baseline gap-x-3">
-          <h1 className="text-xl font-extrabold sm:text-2xl">BriefReady</h1>
+          <h1 className="text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl">BriefReady</h1>
           <p className="muted text-xs sm:text-sm print:hidden">Turn a vague client request into a clear brief.</p>
           <p className="hidden text-sm print:block">Project brief (draft). Fields marked &ldquo;To be confirmed&rdquo; were not stated in the request.</p>
         </div>
