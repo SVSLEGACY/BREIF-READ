@@ -6,6 +6,7 @@ import AskClient from "@/components/AskClient";
 import BeforeAfter from "@/components/BeforeAfter";
 import ExportPanel from "@/components/ExportPanel";
 import HistoryPanel from "@/components/HistoryPanel";
+import LoadingAnimation from "@/components/LoadingAnimation";
 import Stepper, { type Step } from "@/components/Stepper";
 import ThemeToggle from "@/components/ThemeToggle";
 import FlagsPanel from "@/components/FlagsPanel";
@@ -532,17 +533,28 @@ export default function Home() {
               const file = e.dataTransfer.files?.[0];
               if (file) void extractFromFile(file);
             }}
-            className={draggingFile ? "rounded-lg ring-2 ring-black dark:ring-white" : ""}
+            className={`relative rounded-lg ${draggingFile ? "ring-2 ring-black dark:ring-white" : ""}`}
           >
             <textarea
               id="request"
               value={text}
               onChange={(e) => setText(e.target.value)}
+              readOnly={loading || extracting}
               rows={11}
               maxLength={4000}
               placeholder="Paste text here, or drop a WhatsApp screenshot, PDF, or voice note. Example: Hi, need a modern website for my bakery, simple, with online ordering. Want it ASAP. Budget is flexible."
               className="field min-h-[240px] resize-none lg:min-h-[300px]"
             />
+            {(extracting || loading) && (
+              <LoadingAnimation
+                title={extracting ? "Reading uploaded file..." : "Analysing request with Gemini..."}
+                subtitle={
+                  extracting
+                    ? "Extracting text from your screenshot, PDF, or audio note."
+                    : "Checking confirmed details, vague wording, conflicts, and clarity score. This usually takes a few seconds."
+                }
+              />
+            )}
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -559,9 +571,7 @@ export default function Home() {
               </button>
             </div>
           </div>
-          {extracting && <p role="status" className="muted mt-2 text-xs">Reading uploaded file with Gemini...</p>}
           {extractNotice && <p className="notice mt-2 bg-green-50 text-xs text-green-800 dark:bg-green-950 dark:text-green-300">{extractNotice}</p>}
-          {loading && <p role="status" className="muted mt-2 text-xs">Reading the request. This can take up to 20 seconds.</p>}
           {error && <p role="alert" className="notice mt-2 bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300">{error}</p>}
           {analysis && (
             <p className="muted mt-2.5 text-xs">You already have results. <button type="button" onClick={() => setStep(2)} className="font-bold underline">Go back to the review</button></p>
