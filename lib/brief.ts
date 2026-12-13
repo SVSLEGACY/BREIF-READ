@@ -1,5 +1,5 @@
 import { CHECKLISTS, TOPIC_INFO, TYPE_LABEL } from "./topics";
-import type { Analysis, Item, Question } from "./types";
+import type { Analysis, Flag, Item, Question } from "./types";
 
 export interface BriefField { key: string; label: string; value: string; note?: string }
 
@@ -57,9 +57,24 @@ export function buildBrief(a: Analysis): { fields: BriefField[]; checklist: stri
   return { fields, checklist: lines.join("\n") };
 }
 
-export function briefToText(a: Analysis, fields: BriefField[]): string {
+export function buildOutOfScope(fields: BriefField[], flags: Flag[]): string {
+  const lines: string[] = [];
+  for (const f of fields) {
+    if (!f.value.trim() || f.value.trim() === TBC) {
+      lines.push(`- ${f.label}: not agreed yet (excluded unless confirmed separately)`);
+    }
+  }
+  for (const flag of flags) {
+    lines.push(`- Needs clarification: ${flag.message}`);
+  }
+  lines.push("- Any pages, features, extra revision rounds, or integrations not listed in the deliverables checklist require a separate quote.");
+  return lines.join("\n");
+}
+
+export function briefToText(a: Analysis, fields: BriefField[], outOfScope?: string): string {
   const head = `PROJECT BRIEF (draft)\nProject type: ${TYPE_LABEL[a.projectType]}\n`;
-  return head + fields.map((f) => `${f.label}: ${f.value}`).join("\n");
+  const base = head + fields.map((f) => `${f.label}: ${f.value}`).join("\n");
+  return outOfScope?.trim() ? `${base}\n\nNOT INCLUDED UNLESS ADDED SEPARATELY\n${outOfScope.trim()}` : base;
 }
 
 export function questionsToText(qs: Question[]): string {

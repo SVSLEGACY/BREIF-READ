@@ -42,7 +42,7 @@ export default function QuestionsPanel({
                       type="button"
                       aria-pressed={on}
                       onClick={() => onPick(q, o)}
-                      className={`rounded-full border px-2.5 py-0.5 text-xs ${on ? "border-black bg-black font-bold text-white dark:border-white dark:bg-white dark:text-black" : "border-zinc-400 bg-white font-medium text-zinc-500 hover:border-zinc-500 hover:text-zinc-700 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-400 dark:hover:border-zinc-500 dark:hover:text-zinc-200"}`}
+                      className={`rounded-full border px-2.5 py-0.5 text-xs ${on ? "border-black bg-black font-bold text-white dark:border-white dark:bg-white dark:text-black" : "border-zinc-400 bg-[#f6f6f7] font-medium text-zinc-500 hover:border-zinc-500 hover:text-zinc-700 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-400 dark:hover:border-zinc-500 dark:hover:text-zinc-200"}`}
                     >
                       {o}
                     </button>

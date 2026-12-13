@@ -31,11 +31,14 @@ export function questionsAsChat(qs: Question[]): string {
 }
 
 /** Markdown file with the brief, checklist and the questions still open. */
-export function briefToMarkdown(a: Analysis, fields: BriefField[], checklist: string, qs: Question[]): string {
+export function briefToMarkdown(a: Analysis, fields: BriefField[], checklist: string, qs: Question[], outOfScope?: string): string {
   const out: string[] = ["# Project brief (draft)", "", `**Project type:** ${TYPE_LABEL[a.projectType]}`, "", "## Brief", ""];
   for (const f of fields) out.push(`- **${f.label}:** ${f.value}`);
   out.push("", "## Deliverables checklist", "");
   for (const line of checklist.split("\n").filter(Boolean)) out.push(`- ${line.replace(/^\[ \]\s*/, "[ ] ")}`);
+  if (outOfScope?.trim()) {
+    out.push("", "## Not included unless added separately", "", outOfScope.trim());
+  }
   if (qs.length) {
     out.push("", "## Questions for the client", "");
     qs.forEach((q, i) => out.push(`${i + 1}. **${q.priority}:** ${q.question}${optionsText(q)}`));

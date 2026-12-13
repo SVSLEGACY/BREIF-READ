@@ -1,10 +1,11 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import AutoTextarea from "@/components/AutoTextarea";
 import CopyButton from "@/components/CopyButton";
 import AskClient from "@/components/AskClient";
 import BeforeAfter from "@/components/BeforeAfter";
 import ExportPanel from "@/components/ExportPanel";
+import HistoryPanel from "@/components/HistoryPanel";
 import Stepper, { type Step } from "@/components/Stepper";
 import ThemeToggle from "@/components/ThemeToggle";
 import FlagsPanel from "@/components/FlagsPanel";
@@ -12,12 +13,13 @@ import HighlightedText from "@/components/HighlightedText";
 import QuestionsPanel from "@/components/QuestionsPanel";
 import ReplyMerge from "@/components/ReplyMerge";
 import ReviewList from "@/components/ReviewList";
-import { briefToText, buildBrief, isUserAnswerNote, NOTE_ALSO, NOTE_PICKED, NOTE_TYPED, questionsToText, TBC, type BriefField } from "@/lib/brief";
-import { finalMessage } from "@/lib/final";
+import { briefToText, buildBrief, buildOutOfScope, NOTE_ALSO, NOTE_PICKED, NOTE_TYPED, questionsToText, TBC, type BriefField } from "@/lib/brief";
+import { finalMessage, type FinalTone } from "@/lib/final";
+import { buildDraftTitle, clearHistory, deleteHistoryEntry, loadHistory, saveHistoryEntry, type DraftSnapshot } from "@/lib/history";
 import { briefToMarkdown, questionsAsChat, questionsAsEmail, scopeSummary } from "@/lib/exports";
 import type { AnswerResult } from "@/lib/answers";
 import { SAMPLES } from "@/lib/samples";
-import { computeRisk, computeScore } from "@/lib/score";
+import { computeClarityPct, computeRisk, computeScore } from "@/lib/score";
 import { TYPE_LABEL } from "@/lib/topics";
 import type { Analysis, ProjectType, Question, Topic } from "@/lib/types";
 
@@ -34,6 +36,16 @@ export default function Home() {
   const [baseFields, setBaseFields] = useState<BriefField[]>([]);
   const [checklist, setChecklist] = useState("");
   const [checklistEdited, setChecklistEdited] = useState(false);
+  const [customOutOfScope, setCustomOutOfScope] = useState("");
+  const [outOfScopeEdited, setOutOfScopeEdited] = useState(false);
+  const [tone, setTone] = useState<FinalTone>("standard");
+  const [extracting, setExtracting] = useState(false);
+  const [extractNotice, setExtractNotice] = useState("");
+  const [draggingFile, setDraggingFile] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [history, setHistory] = useState<DraftSnapshot[]>([]);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [typed, setTyped] = useState<Record<string, string>>({});
@@ -54,11 +66,14 @@ export default function Home() {
 
   function loadSample() {
     setText(SAMPLES[sampleIdx % SAMPLES.length].text);
+    setExtractNotice("");
     setSampleIdx(sampleIdx + 1);
   }
 
   function clearWorkspaceState() {
     setChecklistEdited(false);
+    setOutOfScopeEdited(false);
+    setCustomOutOfScope("");
     setAnswers({});
     setTyped({});
     setNotes({});
@@ -74,9 +89,11 @@ export default function Home() {
   }
 
   function startFresh() {
+    setSessionId(null);
     setText("");
     setType("auto");
     setError("");
+    setExtractNotice("");
     setBase(null);
     setAnalysis(null);
     setShownText("");
@@ -89,8 +106,94 @@ export default function Home() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  async function prepareUploadFile(file: File): Promise<File> {
+    if (!file.type.startsWith("image/") || file.type === "image/gif" || file.size <= 2.5 * 1024 * 1024) return file;
+    try {
+      const url = URL.createObjectURL(file);
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const i = new Image();
+        i.onload = () => resolve(i);
+        i.onerror = reject;
+        i.src = url;
+      });
+      URL.revokeObjectURL(url);
+      const maxDim = 1920;
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return file;
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.88));
+      if (!blob || blob.size >= file.size) return file;
+      return new File([blob], file.name.replace(/\.[^.]+$/, ".jpg"), { type: "image/jpeg" });
+    } catch {
+      return file;
+    }
+  }
+
+  async function extractFromFile(rawFile: File) {
+    setError("");
+    setExtractNotice("");
+    setExtracting(true);
+    try {
+      const file = await prepareUploadFile(rawFile);
+      if (file.size > 4 * 1024 * 1024) {
+        throw new Error("Please keep uploaded PDFs, screenshots, or audio notes under 4 MB.");
+      }
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch("/api/extract", { method: "POST", body: form });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not read that file.");
+      setText(data.text);
+      const noteBits = [data.sourceNote || file.name];
+      if (data.truncated) noteBits.push("trimmed to 4,000 characters");
+      setExtractNotice(`Extracted from ${noteBits.join(" — ")}. Review below, then click Analyse request.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not read that file.");
+    } finally {
+      setExtracting(false);
+    }
+  }
+
+  function restoreDraft(entry: DraftSnapshot) {
+    setSessionId(entry.id);
+    setText(entry.text ?? "");
+    setType(entry.type ?? "auto");
+    setBase(entry.base);
+    setAnalysis(entry.analysis);
+    setShownText(entry.shownText ?? entry.text ?? "");
+    setFields(entry.fields ?? []);
+    setBaseFields(entry.baseFields ?? entry.fields ?? []);
+    setChecklist(entry.checklist ?? "");
+    setChecklistEdited(Boolean(entry.checklistEdited));
+    setCustomOutOfScope(entry.outOfScope ?? "");
+    setOutOfScopeEdited(Boolean(entry.outOfScopeEdited));
+    setQuestions(entry.questions ?? []);
+    setAnswers(entry.answers ?? {});
+    setTyped(entry.typed ?? {});
+    setNotes(entry.notes ?? {});
+    setDismissed(entry.dismissed ?? []);
+    setMergedReply(entry.mergedReply ?? "");
+    setReplyTopics(entry.replyTopics ?? []);
+    setTone(entry.tone === "whatsapp" || entry.tone === "email" ? entry.tone : "standard");
+    setReply("");
+    setError("");
+    setExtractNotice("");
+    setApplyError("");
+    setApplyNotice("");
+    setMergeError("");
+    setActiveId(null);
+    setShowFlags(false);
+    setStep(entry.step);
+    setHistoryOpen(false);
+  }
+
   async function run() {
     setError("");
+    setExtractNotice("");
     setLoading(true);
     try {
       const res = await fetch("/api/analyse", {
@@ -102,6 +205,8 @@ export default function Home() {
       if (!res.ok) throw new Error(data.error || "Something went wrong.");
       const a = data as Analysis;
       const b = buildBrief(a);
+      const nextId = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `draft-${Date.now()}`;
+      setSessionId(nextId);
       setBase(a);
       setAnalysis(a);
       setShownText(text.trim());
@@ -250,14 +355,73 @@ export default function Home() {
   const answeredTopics = useMemo(() => {
     const t = new Set<Topic>();
     for (const q of questions) if (q.topic && answers[q.id] && answers[q.id] !== "Not sure") t.add(q.topic);
-    for (const f of fields) if (isUserAnswerNote(f.note) && f.value.trim() && f.value.trim() !== TBC) t.add(f.key as Topic);
+    for (const f of fields) if (f.value.trim() && f.value.trim() !== TBC) t.add(f.key as Topic);
     return [...t];
   }, [questions, answers, fields]);
 
-  const visible = analysis ? { ...analysis, flags: analysis.flags.filter((f) => !dismissed.includes(f.id)) } : null;
-  const score = visible ? computeScore(visible.items, visible.projectType, answeredTopics) : null;
-  const risk = visible ? computeRisk(visible, answeredTopics) : null;
+  const visible = useMemo(
+    () => (analysis ? { ...analysis, flags: analysis.flags.filter((f) => !dismissed.includes(f.id)) } : null),
+    [analysis, dismissed],
+  );
+  const score = useMemo(
+    () => (visible ? computeScore(visible.items, visible.projectType, answeredTopics, fields) : null),
+    [visible, answeredTopics, fields],
+  );
+  const clarityPct = useMemo(
+    () => (visible ? computeClarityPct(visible.items, visible.projectType, answeredTopics, fields) : 0),
+    [visible, answeredTopics, fields],
+  );
+  const risk = useMemo(
+    () => (visible ? computeRisk(visible, answeredTopics, fields) : null),
+    [visible, answeredTopics, fields],
+  );
   const openQuestions = questions.filter((q) => !answers[q.id] || answers[q.id] === "Not sure");
+  const autoOutOfScope = useMemo(
+    () => (visible ? buildOutOfScope(fields, visible.flags) : ""),
+    [fields, visible],
+  );
+  const outOfScope = outOfScopeEdited ? customOutOfScope : autoOutOfScope;
+  const hasScore = Boolean(score);
+
+  useEffect(() => {
+    setHistory(loadHistory());
+  }, []);
+
+  useEffect(() => {
+    if (!sessionId || !base || !analysis || !hasScore) return;
+    const updated = saveHistoryEntry({
+      id: sessionId,
+      updatedAt: Date.now(),
+      title: buildDraftTitle(shownText || text),
+      projectType: analysis.projectType,
+      clarityPct,
+      step,
+      text,
+      shownText,
+      type,
+      base,
+      analysis,
+      fields,
+      baseFields,
+      checklist,
+      checklistEdited,
+      outOfScope,
+      outOfScopeEdited,
+      questions,
+      answers,
+      typed,
+      notes,
+      dismissed,
+      mergedReply,
+      replyTopics,
+      tone,
+    });
+    setHistory(updated);
+  }, [
+    sessionId, base, analysis, hasScore, clarityPct, step, text, shownText, type,
+    fields, baseFields, checklist, checklistEdited, outOfScope, outOfScopeEdited,
+    questions, answers, typed, notes, dismissed, mergedReply, replyTopics, tone,
+  ]);
 
   const labelFor = (q: Question): "missing" | "unclear" =>
     analysis?.items.find((i) => i.id === q.itemId)?.label === "unclear" ? "unclear" : "missing";
@@ -283,23 +447,81 @@ export default function Home() {
           <p className="muted text-xs sm:text-sm print:hidden">Turn a vague client request into a clear brief.</p>
           <p className="hidden text-sm print:block">Project brief (draft). Fields marked &ldquo;To be confirmed&rdquo; were not stated in the request.</p>
         </div>
-        <ThemeToggle />
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={() => setHistoryOpen(true)} className="btn-ghost btn-sm">
+            History{history.length ? ` (${history.length})` : ""}
+          </button>
+          <ThemeToggle />
+        </div>
       </header>
+
+      <HistoryPanel
+        open={historyOpen}
+        items={history}
+        activeId={sessionId}
+        onClose={() => setHistoryOpen(false)}
+        onRestore={restoreDraft}
+        onDelete={(id) => {
+          const updated = deleteHistoryEntry(id);
+          setHistory(updated);
+          if (id === sessionId) setSessionId(null);
+        }}
+        onClear={() => {
+          setHistory(clearHistory());
+          setSessionId(null);
+        }}
+      />
 
       <Stepper step={step} unlocked={!!analysis} onGo={setStep} />
 
       {step === 1 && (
         <section className="card" aria-label="Paste a request">
-          <label htmlFor="request" className="mb-1.5 block text-sm font-bold">Paste the client&rsquo;s request</label>
-          <textarea
-            id="request"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            rows={11}
-            maxLength={4000}
-            placeholder="Example: Hi, need a modern website for my bakery, simple, with online ordering. Want it ASAP. Budget is flexible."
-            className="field min-h-[240px] resize-none lg:min-h-[300px]"
-          />
+          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+            <label htmlFor="request" className="text-sm font-bold">Paste the client&rsquo;s request</label>
+            <div className="flex items-center gap-2">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,audio/*"
+                className="hidden"
+                aria-label="Upload screenshot, PDF, or voice note"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (file) void extractFromFile(file);
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={loading || extracting}
+                className="btn-ghost btn-sm"
+              >
+                {extracting ? "Reading file..." : "Upload screenshot / PDF"}
+              </button>
+            </div>
+          </div>
+          <div
+            onDragOver={(e) => { e.preventDefault(); setDraggingFile(true); }}
+            onDragLeave={() => setDraggingFile(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDraggingFile(false);
+              const file = e.dataTransfer.files?.[0];
+              if (file) void extractFromFile(file);
+            }}
+            className={draggingFile ? "rounded-lg ring-2 ring-black dark:ring-white" : ""}
+          >
+            <textarea
+              id="request"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              rows={11}
+              maxLength={4000}
+              placeholder="Paste text here, or drop a WhatsApp screenshot, PDF, or voice note. Example: Hi, need a modern website for my bakery, simple, with online ordering. Want it ASAP. Budget is flexible."
+              className="field min-h-[240px] resize-none lg:min-h-[300px]"
+            />
+          </div>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <label htmlFor="ptype" className="text-xs font-bold">Project type</label>
@@ -309,16 +531,24 @@ export default function Home() {
               </select>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <button type="button" onClick={loadSample} disabled={loading} className="btn-ghost">Try a sample request</button>
-              <button type="button" onClick={run} disabled={loading || text.trim().length < 5} className="btn">
+              <button type="button" onClick={loadSample} disabled={loading || extracting} className="btn-ghost">Try a sample request</button>
+              <button type="button" onClick={run} disabled={loading || extracting || text.trim().length < 5} className="btn">
                 {loading ? "Analysing..." : "Analyse request"}
               </button>
             </div>
           </div>
+          {extracting && <p role="status" className="muted mt-2 text-xs">Reading uploaded file with Gemini...</p>}
+          {extractNotice && <p className="notice mt-2 bg-green-50 text-xs text-green-800 dark:bg-green-950 dark:text-green-300">{extractNotice}</p>}
           {loading && <p role="status" className="muted mt-2 text-xs">Reading the request. This can take up to 20 seconds.</p>}
           {error && <p role="alert" className="notice mt-2 bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300">{error}</p>}
           {analysis && (
             <p className="muted mt-2.5 text-xs">You already have results. <button type="button" onClick={() => setStep(2)} className="font-bold underline">Go back to the review</button></p>
+          )}
+          {!analysis && history.length > 0 && (
+            <p className="muted mt-2.5 text-xs">
+              You have {history.length} saved {history.length === 1 ? "draft" : "drafts"} in this browser.{" "}
+              <button type="button" onClick={() => setHistoryOpen(true)} className="font-bold underline">View draft history</button>
+            </p>
           )}
         </section>
       )}
@@ -337,7 +567,7 @@ export default function Home() {
               <h2 className="mr-1 text-sm font-extrabold sm:text-base">Here&rsquo;s what needs fixing</h2>
               <span className="tag tag-plain !px-2 !py-0.5 !text-xs">{TYPE_LABEL[analysis.projectType]}</span>
               <span className="tag tag-plain !px-2 !py-0.5 !text-xs">
-                Clarity: {score.total > 0 ? Math.round((score.settled / score.total) * 100) : 0}% &ndash; {score.ready ? "Ready to start" : "Not ready yet"}
+                Clarity: {clarityPct}% &ndash; {score.ready ? "Ready to start" : "Not ready yet"}
               </span>
               <span className="tag tag-plain !px-2 !py-0.5 !text-xs">Scope risk: {risk.level}</span>
               {visible.flags.length > 0 && (
@@ -356,7 +586,7 @@ export default function Home() {
                 <span className="font-bold text-yellow-600 dark:text-yellow-400">Yellow</span> = vague. Tap a highlight to see why.
               </span>
             </div>
-            {showFlags && <div className="mt-2.5"><FlagsPanel flags={visible.flags} onDismiss={(id) => setDismissed([...dismissed, id])} /></div>}
+            {showFlags && visible.flags.length > 0 && <div className="mt-2.5"><FlagsPanel flags={visible.flags} onDismiss={(id) => setDismissed([...dismissed, id])} /></div>}
           </section>
 
           <div className="grid min-w-0 gap-3 lg:grid-cols-12">
@@ -431,47 +661,76 @@ export default function Home() {
           <div className="grid min-w-0 gap-3 lg:grid-cols-12 print:block">
             <section className="card flex min-w-0 flex-col lg:col-span-7 lg:h-[calc(100vh-170px)] lg:min-h-[380px] print:h-auto print:overflow-visible" aria-label="Draft brief">
               <div className="mb-2.5 flex shrink-0 items-center justify-between gap-2">
-                <h2 className="text-lg font-extrabold">Your draft brief</h2>
-                <CopyButton label="Copy brief" getText={() => briefToText(analysis, fields)} />
+                <h2 className="text-base font-extrabold">Your draft brief</h2>
+                <CopyButton label="Copy brief" getText={() => briefToText(analysis, fields, outOfScope)} />
               </div>
               <div className="min-h-0 flex-1 space-y-3 lg:overflow-y-auto lg:pr-1 print:overflow-visible">
                 <div className="grid gap-2 sm:grid-cols-2">
                   {fields.map((f, idx) => (
                     <div key={f.key}>
-                      <label htmlFor={`f-${f.key}`} className="mb-0.5 block text-sm font-bold">{f.label}</label>
+                      <label htmlFor={`f-${f.key}`} className="mb-0.5 block text-xs font-bold">{f.label}</label>
                       <AutoTextarea
                         id={`f-${f.key}`}
                         value={f.value}
                         onChange={(e) => setFields(fields.map((x, j) => (j === idx ? { ...x, value: e.target.value } : x)))}
-                        className={`field ${f.value === TBC ? "text-red-700 dark:text-red-400" : ""}`}
+                        className={`field !text-[13px] !leading-snug ${f.value === TBC ? "text-red-700 dark:text-red-400" : ""}`}
                       />
-                      {f.note && <p className="muted text-xs">{f.note}</p>}
+                      {f.note && <p className="muted text-[11px]">{f.note}</p>}
                     </div>
                   ))}
                 </div>
                 <div>
                   <div className="mb-1 flex items-center justify-between gap-2">
-                    <h3 className="text-base font-extrabold">Deliverables checklist</h3>
+                    <h3 className="text-sm font-extrabold">Deliverables checklist</h3>
                     <CopyButton label="Copy checklist" getText={() => `DELIVERABLES CHECKLIST\n${checklist}`} />
                   </div>
                   <AutoTextarea
                     aria-label="Deliverables checklist"
                     value={checklist}
                     onChange={(e) => { setChecklist(e.target.value); setChecklistEdited(true); }}
-                    className="field min-h-[76px]"
+                    className="field min-h-[76px] !text-[13px] !leading-snug"
                   />
+                </div>
+                <div>
+                  <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-sm font-extrabold">Not included unless added separately</h3>
+                      {outOfScopeEdited && (
+                        <button
+                          type="button"
+                          onClick={() => { setOutOfScopeEdited(false); setCustomOutOfScope(""); }}
+                          className="text-xs font-bold underline"
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                    <CopyButton label="Copy exclusions" getText={() => `NOT INCLUDED UNLESS ADDED SEPARATELY\n${outOfScope}`} />
+                  </div>
+                  <AutoTextarea
+                    aria-label="Not included unless added separately"
+                    value={outOfScope}
+                    onChange={(e) => { setCustomOutOfScope(e.target.value); setOutOfScopeEdited(true); }}
+                    className="field min-h-[76px] !text-[13px] !leading-snug"
+                  />
+                  <p className="muted mt-1 text-[11px]">Auto-filled from unresolved &ldquo;To be confirmed&rdquo; items and flagged scope conflicts.</p>
                 </div>
               </div>
             </section>
 
             <div className="flex min-w-0 flex-col gap-3 lg:col-span-5 lg:h-[calc(100vh-170px)] lg:min-h-[380px] print:mt-4 print:h-auto">
               <div className="flex min-h-0 flex-1 flex-col [&>section]:flex-1">
-                <BeforeAfter before={shownText} after={finalMessage(analysis, fields)} />
+                <BeforeAfter
+                  before={shownText}
+                  after={finalMessage(analysis, fields, tone)}
+                  tone={tone}
+                  onToneChange={setTone}
+                />
               </div>
               <div className="shrink-0">
                 <ExportPanel
                   getScope={() => scopeSummary(analysis, fields)}
-                  getMarkdown={() => briefToMarkdown(analysis, fields, checklist, openQuestions)}
+                  getMarkdown={() => briefToMarkdown(analysis, fields, checklist, openQuestions, outOfScope)}
                 />
               </div>
             </div>
