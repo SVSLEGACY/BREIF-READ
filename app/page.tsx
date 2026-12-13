@@ -431,27 +431,27 @@ export default function Home() {
           <div className="grid min-w-0 gap-3 lg:grid-cols-12 print:block">
             <section className="card flex min-w-0 flex-col lg:col-span-7 lg:h-[calc(100vh-170px)] lg:min-h-[380px] print:h-auto print:overflow-visible" aria-label="Draft brief">
               <div className="mb-2.5 flex shrink-0 items-center justify-between gap-2">
-                <h2 className="text-base font-extrabold">Your draft brief</h2>
+                <h2 className="text-lg font-extrabold">Your draft brief</h2>
                 <CopyButton label="Copy brief" getText={() => briefToText(analysis, fields)} />
               </div>
               <div className="min-h-0 flex-1 space-y-3 lg:overflow-y-auto lg:pr-1 print:overflow-visible">
                 <div className="grid gap-2 sm:grid-cols-2">
                   {fields.map((f, idx) => (
                     <div key={f.key}>
-                      <label htmlFor={`f-${f.key}`} className="block text-xs font-bold">{f.label}</label>
+                      <label htmlFor={`f-${f.key}`} className="mb-0.5 block text-sm font-bold">{f.label}</label>
                       <AutoTextarea
                         id={`f-${f.key}`}
                         value={f.value}
                         onChange={(e) => setFields(fields.map((x, j) => (j === idx ? { ...x, value: e.target.value } : x)))}
                         className={`field ${f.value === TBC ? "text-red-700 dark:text-red-400" : ""}`}
                       />
-                      {f.note && <p className="muted text-[11px]">{f.note}</p>}
+                      {f.note && <p className="muted text-xs">{f.note}</p>}
                     </div>
                   ))}
                 </div>
                 <div>
                   <div className="mb-1 flex items-center justify-between gap-2">
-                    <h3 className="text-sm font-extrabold">Deliverables checklist</h3>
+                    <h3 className="text-base font-extrabold">Deliverables checklist</h3>
                     <CopyButton label="Copy checklist" getText={() => `DELIVERABLES CHECKLIST\n${checklist}`} />
                   </div>
                   <AutoTextarea
