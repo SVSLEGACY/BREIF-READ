@@ -4,14 +4,13 @@ import type { Question } from "@/lib/types";
 
 /** Questions with tappable answers, plus a box to type the answer in your own words. */
 export default function QuestionsPanel({
-  questions, answers, typed, notes, labelFor, onEdit, onPick, onType, onClear,
+  questions, answers, typed, notes, labelFor, onPick, onType, onClear,
 }: {
   questions: Question[];
   answers: Record<string, string>;
   typed: Record<string, string>;
   notes: Record<string, string>;
   labelFor: (q: Question) => "missing" | "unclear";
-  onEdit: (idx: number, value: string) => void;
   onPick: (q: Question, option: string) => void;
   onType: (q: Question, value: string) => void;
   onClear: (q: Question) => void;
@@ -32,12 +31,7 @@ export default function QuestionsPanel({
               {answered && <span className="tag tag-confirmed">Answered</span>}
               {answered && <button type="button" onClick={() => onClear(q)} className="ml-auto text-xs font-bold underline">Clear answer</button>}
             </div>
-            <AutoTextarea
-              aria-label={`Question ${idx + 1}`}
-              value={q.question}
-              onChange={(e) => onEdit(idx, e.target.value)}
-              className="field"
-            />
+            <p className="mt-1.5 text-sm font-semibold leading-snug">{q.question}</p>
             {q.options && (
               <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label={`Answers for question ${idx + 1}`}>
                 {q.options.map((o) => {

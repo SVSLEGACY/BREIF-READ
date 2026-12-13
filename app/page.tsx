@@ -395,7 +395,6 @@ export default function Home() {
                   typed={typed}
                   notes={notes}
                   labelFor={labelFor}
-                  onEdit={(idx, value) => setQuestions(questions.map((x, j) => (j === idx ? { ...x, question: value } : x)))}
                   onPick={pick}
                   onType={typeAnswer}
                   onClear={clearAnswer}
