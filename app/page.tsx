@@ -13,7 +13,7 @@ import HighlightedText from "@/components/HighlightedText";
 import QuestionsPanel from "@/components/QuestionsPanel";
 import ReplyMerge from "@/components/ReplyMerge";
 import ReviewList from "@/components/ReviewList";
-import { briefToText, buildBrief, buildOutOfScope, NOTE_ALSO, NOTE_PICKED, NOTE_TYPED, questionsToText, TBC, type BriefField } from "@/lib/brief";
+import { briefToText, buildBrief, buildOutOfScope, NOTE_ALSO, NOTE_PICKED, NOTE_TYPED, questionsToText, syncChecklistWithFields, TBC, type BriefField } from "@/lib/brief";
 import { finalMessage, type FinalTone } from "@/lib/final";
 import { buildDraftTitle, clearHistory, deleteHistoryEntry, loadHistory, saveHistoryEntry, type DraftSnapshot } from "@/lib/history";
 import { briefToMarkdown, questionsAsChat, questionsAsEmail, scopeSummary } from "@/lib/exports";
@@ -136,6 +136,19 @@ export default function Home() {
   async function extractFromFile(rawFile: File) {
     setError("");
     setExtractNotice("");
+    if (rawFile.type === "text/plain" || /\.(txt|md)$/i.test(rawFile.name)) {
+      try {
+        const rawText = (await rawFile.text()).trim();
+        if (!rawText) throw new Error("The uploaded text file is empty.");
+        setText(rawText.slice(0, 4000));
+        setExtractNotice(
+          `Loaded ${rawFile.name}${rawText.length > 4000 ? " — trimmed to 4,000 characters" : ""}. Review below, then click Analyse request.`,
+        );
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Could not read that file.");
+      }
+      return;
+    }
     setExtracting(true);
     try {
       const file = await prepareUploadFile(rawFile);
@@ -376,6 +389,10 @@ export default function Home() {
     [visible, answeredTopics, fields],
   );
   const openQuestions = questions.filter((q) => !answers[q.id] || answers[q.id] === "Not sure");
+  const effectiveChecklist = useMemo(
+    () => (checklistEdited ? checklist : syncChecklistWithFields(checklist, fields)),
+    [checklist, checklistEdited, fields],
+  );
   const autoOutOfScope = useMemo(
     () => (visible ? buildOutOfScope(fields, visible.flags) : ""),
     [fields, visible],
@@ -403,7 +420,7 @@ export default function Home() {
       analysis,
       fields,
       baseFields,
-      checklist,
+      checklist: effectiveChecklist,
       checklistEdited,
       outOfScope,
       outOfScopeEdited,
@@ -419,9 +436,14 @@ export default function Home() {
     setHistory(updated);
   }, [
     sessionId, base, analysis, hasScore, clarityPct, step, text, shownText, type,
-    fields, baseFields, checklist, checklistEdited, outOfScope, outOfScopeEdited,
+    fields, baseFields, effectiveChecklist, checklistEdited, outOfScope, outOfScopeEdited,
     questions, answers, typed, notes, dismissed, mergedReply, replyTopics, tone,
   ]);
+
+  function goToStep(next: Step) {
+    setActiveId(null);
+    setStep(next);
+  }
 
   const labelFor = (q: Question): "missing" | "unclear" =>
     analysis?.items.find((i) => i.id === q.itemId)?.label === "unclear" ? "unclear" : "missing";
@@ -434,8 +456,8 @@ export default function Home() {
     : { confirmed: 0, unclear: 0, missing: 0 };
   const stepNav = (back: { label: string; to: Step }, next?: { label: string; to: Step }) => (
     <div className="flex items-center justify-between gap-2 print:hidden">
-      <button type="button" onClick={() => setStep(back.to)} className="btn-ghost">{back.label}</button>
-      {next && <button type="button" onClick={() => setStep(next.to)} className="btn">{next.label}</button>}
+      <button type="button" onClick={() => goToStep(back.to)} className="btn-ghost">{back.label}</button>
+      {next && <button type="button" onClick={() => goToStep(next.to)} className="btn">{next.label}</button>}
     </div>
   );
 
@@ -447,7 +469,7 @@ export default function Home() {
           <p className="muted text-xs sm:text-sm print:hidden">Turn a vague client request into a clear brief.</p>
           <p className="hidden text-sm print:block">Project brief (draft). Fields marked &ldquo;To be confirmed&rdquo; were not stated in the request.</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 print:hidden">
           <button type="button" onClick={() => setHistoryOpen(true)} className="btn-ghost btn-sm">
             History{history.length ? ` (${history.length})` : ""}
           </button>
@@ -472,7 +494,7 @@ export default function Home() {
         }}
       />
 
-      <Stepper step={step} unlocked={!!analysis} onGo={setStep} />
+      <Stepper step={step} unlocked={!!analysis} onGo={goToStep} />
 
       {step === 1 && (
         <section className="card" aria-label="Paste a request">
@@ -482,7 +504,7 @@ export default function Home() {
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,audio/*"
+                accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,audio/*,.txt,.md"
                 className="hidden"
                 aria-label="Upload screenshot, PDF, or voice note"
                 onChange={(e) => {
@@ -503,7 +525,7 @@ export default function Home() {
           </div>
           <div
             onDragOver={(e) => { e.preventDefault(); setDraggingFile(true); }}
-            onDragLeave={() => setDraggingFile(false)}
+            onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDraggingFile(false); }}
             onDrop={(e) => {
               e.preventDefault();
               setDraggingFile(false);
@@ -634,7 +656,7 @@ export default function Home() {
                 <button type="button" onClick={applyTyped} disabled={applying || !questions.some((q) => (typed[q.id] ?? "").trim())} className="btn">
                   {applying ? "Tidying..." : "Use my typed answers"}
                 </button>
-                <CopyButton label="Copy questions" ghost getText={() => questionsToText(openQuestions)} />
+                <CopyButton label="Copy questions" ghost getText={() => questionsToText(openQuestions)} disabled={openQuestions.length === 0} />
               </div>
             </section>
 
@@ -682,11 +704,11 @@ export default function Home() {
                 <div>
                   <div className="mb-1 flex items-center justify-between gap-2">
                     <h3 className="text-sm font-extrabold">Deliverables checklist</h3>
-                    <CopyButton label="Copy checklist" getText={() => `DELIVERABLES CHECKLIST\n${checklist}`} />
+                    <CopyButton label="Copy checklist" getText={() => `DELIVERABLES CHECKLIST\n${effectiveChecklist}`} />
                   </div>
                   <AutoTextarea
                     aria-label="Deliverables checklist"
-                    value={checklist}
+                    value={effectiveChecklist}
                     onChange={(e) => { setChecklist(e.target.value); setChecklistEdited(true); }}
                     className="field min-h-[76px] !text-[13px] !leading-snug"
                   />
@@ -730,13 +752,13 @@ export default function Home() {
               <div className="shrink-0">
                 <ExportPanel
                   getScope={() => scopeSummary(analysis, fields)}
-                  getMarkdown={() => briefToMarkdown(analysis, fields, checklist, openQuestions, outOfScope)}
+                  getMarkdown={() => briefToMarkdown(analysis, fields, effectiveChecklist, openQuestions, outOfScope)}
                 />
               </div>
             </div>
           </div>
           <div className="flex items-center justify-between gap-2 print:hidden">
-            <button type="button" onClick={() => setStep(3)} className="btn-ghost">Back to clarify</button>
+            <button type="button" onClick={() => goToStep(3)} className="btn-ghost">Back to clarify</button>
             <button type="button" onClick={startFresh} className="btn">New request</button>
           </div>
         </div>

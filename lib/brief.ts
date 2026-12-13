@@ -57,6 +57,23 @@ export function buildBrief(a: Analysis): { fields: BriefField[]; checklist: stri
   return { fields, checklist: lines.join("\n") };
 }
 
+/** Keep unedited "[ ] Topic: To be confirmed" checklist rows synced with answers from Clarify. */
+export function syncChecklistWithFields(baseChecklist: string, fields: BriefField[]): string {
+  const byLine = new Map<string, BriefField>();
+  for (const f of fields) {
+    byLine.set(`[ ] ${f.label}: ${TBC}`, f);
+  }
+  return baseChecklist
+    .split("\n")
+    .map((line) => {
+      const f = byLine.get(line);
+      if (!f) return line;
+      const val = f.value.trim();
+      return val && val !== TBC ? `[ ] ${f.label}: ${val}` : line;
+    })
+    .join("\n");
+}
+
 export function buildOutOfScope(fields: BriefField[], flags: Flag[]): string {
   const lines: string[] = [];
   for (const f of fields) {

@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { analyse } from "../lib/analyse";
-import { buildBrief, TBC } from "../lib/brief";
+import { buildBrief, buildOutOfScope, syncChecklistWithFields, TBC } from "../lib/brief";
 import { findQuote } from "../lib/verifyQuotes";
 import { scanVague } from "../lib/rules";
 import { SAMPLES } from "../lib/samples";
 import { computeFlags } from "../lib/contradictions";
 import { mergeReply } from "../lib/merge";
 import { briefToMarkdown, questionsAsChat, questionsAsEmail, scopeSummary } from "../lib/exports";
-import { computeRisk, computeScore } from "../lib/score";
+import { computeClarityPct, computeRisk, computeScore } from "../lib/score";
 import { detectProjectType } from "../lib/rules";
 import { parseModelOutput, type Item } from "../lib/types";
 import { interpretAnswers, safeShort } from "../lib/answers";
@@ -362,6 +362,42 @@ async function t(name: string, fn: () => void | Promise<void>) {
       delete process.env.GEMINI_API_KEY;
       delete process.env.GEMINI_MODEL;
     }
+  });
+
+  await t("clarity pct: weights priority, counts unclear & extra topics, syncs with live fields", async () => {
+    const a = await analyse("Need a modern website quickly", "website");
+    const basePct = computeClarityPct(a.items, a.projectType);
+    assert.ok(basePct > 0 && basePct < 25, `Expected low partial clarity for 2 vague items, got ${basePct}`);
+    const brief = buildBrief(a);
+    const filled = brief.fields.map((f) => ({ ...f, value: "Confirmed value" }));
+    assert.equal(computeClarityPct(a.items, a.projectType, [], filled), 100);
+    const cleared = filled.map((f) => (f.key === "budget" ? { ...f, value: TBC } : f));
+    assert.ok(computeClarityPct(a.items, a.projectType, [], cleared) < 100);
+    const withExtra = computeClarityPct(
+      [mk({ topic: "features", label: "confirmed", quote: "login" }), mk({ topic: "platform", label: "confirmed", quote: "Web" })],
+      "other",
+    );
+    assert.ok(withExtra > Math.round((1 / 6) * 100));
+  });
+
+  await t("out-of-scope & checklist sync: reflects TBC fields, flags, and Step 3 answers", async () => {
+    const a = await analyse("Build a simple 10-page website quickly", "website");
+    const brief = buildBrief(a);
+    const oos = buildOutOfScope(brief.fields, a.flags);
+    assert.ok(oos.includes("Budget: not agreed yet"));
+    assert.ok(oos.includes("Needs clarification:"));
+    const updatedFields = brief.fields.map((f) => (f.key === "content" ? { ...f, value: "I will provide everything" } : f));
+    const synced = syncChecklistWithFields(brief.checklist, updatedFields);
+    assert.ok(synced.includes("[ ] Content (text, photos, logo): I will provide everything"));
+    assert.ok(!synced.includes("[ ] Content (text, photos, logo): To be confirmed"));
+  });
+
+  await t("final message tones: standard, whatsapp, and email formats work", async () => {
+    const a = await analyse("Need a 5-page website by 20 January, budget Rs 25,000.", "website");
+    const brief = buildBrief(a);
+    assert.ok(finalMessage(a, brief.fields, "standard").startsWith("Here is what we have for your"));
+    assert.ok(finalMessage(a, brief.fields, "whatsapp").includes("*Website Scope Summary*"));
+    assert.ok(finalMessage(a, brief.fields, "email").includes("Subject: Project Scope Confirmation"));
   });
 
   console.log(`\n${passed} tests passed`);

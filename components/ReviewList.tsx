@@ -13,7 +13,7 @@ function Row({ i, active, onSelect }: { i: Item; active: boolean; onSelect: (id:
         {i.quote && <span className="muted block break-words text-xs italic">&ldquo;{i.quote}&rdquo;</span>}
         {i.label === "missing" && <span className="muted block text-xs">{i.why}</span>}
         {active && i.label === "unclear" && i.why && !i.resolved && <span className="mt-0.5 block text-xs">{i.why}</span>}
-        {active && i.meanings && <span className="mt-0.5 block text-xs">Could mean: {i.meanings.filter((m) => m !== "Not sure").join(" / ")}</span>}
+        {active && i.meanings && !i.resolved && <span className="mt-0.5 block text-xs">Could mean: {i.meanings.filter((m) => m !== "Not sure").join(" / ")}</span>}
       </button>
     </li>
   );

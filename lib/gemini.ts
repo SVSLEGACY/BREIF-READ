@@ -1,4 +1,3 @@
-import { z } from "zod";
 import { parseModelOutput, type ModelOutput } from "./types";
 import { REPLY_ADDENDUM, SYSTEM_PROMPT, userPrompt } from "./prompt";
 import { ANSWERS_SYSTEM_PROMPT, parseAnswerOutput, type AnswerInput, type AnswerModelOutput } from "./answerSchema";
@@ -35,11 +34,16 @@ type GeminiPart = { text: string } | { inlineData: { mimeType: string; data: str
 interface CallOptions {
   timeoutMs?: number;
   maxOutputTokens?: number;
-  responseSchema?: Record<string, unknown>;
 }
 
-/** One call to Gemini that must return JSON. Throws ModelUnavailable for missing key or API errors. */
-async function callJsonOnce(system: string, userParts: GeminiPart[], modelOverride?: string, opts?: CallOptions): Promise<unknown> {
+/** One call to Gemini returning raw response text. Throws ModelUnavailable for missing key or API errors. */
+async function callGeminiRawOnce(
+  system: string,
+  userParts: GeminiPart[],
+  responseMimeType: "application/json" | "text/plain",
+  modelOverride?: string,
+  opts?: CallOptions,
+): Promise<string> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new ModelUnavailable("no_key", "GEMINI_API_KEY is not set");
   const model = modelOverride || process.env.GEMINI_MODEL || "gemini-flash-latest";
@@ -51,10 +55,9 @@ async function callJsonOnce(system: string, userParts: GeminiPart[], modelOverri
   try {
     const generationConfig: Record<string, unknown> = {
       temperature: 0.1,
-      responseMimeType: "application/json",
+      responseMimeType,
     };
     if (opts?.maxOutputTokens) generationConfig.maxOutputTokens = opts.maxOutputTokens;
-    if (opts?.responseSchema) generationConfig.responseSchema = opts.responseSchema;
 
     const res = await fetch(url, {
       method: "POST",
@@ -69,21 +72,36 @@ async function callJsonOnce(system: string, userParts: GeminiPart[], modelOverri
     if (!res.ok) throw new ModelUnavailable("failed", `Model API returned ${res.status}`, res.status);
     const data = await res.json();
     const parts: { text?: string }[] = data?.candidates?.[0]?.content?.parts ?? [];
-    return extractJson(parts.map((p) => p.text ?? "").join(""));
+    return parts.map((p) => p.text ?? "").join("");
   } finally {
     clearTimeout(timer);
   }
 }
 
+/** One call to Gemini that must return JSON. Throws ModelUnavailable for missing key or API errors. */
+async function callJsonOnce(system: string, userParts: GeminiPart[], modelOverride?: string, opts?: CallOptions): Promise<unknown> {
+  return extractJson(await callGeminiRawOnce(system, userParts, "application/json", modelOverride, opts));
+}
+
 /** Calls the model, validates with `parse`, and retries once (switching to a Flash-Lite fallback on 429/503/timeout). */
-async function callValidated<T>(system: string, userParts: GeminiPart[], parse: (raw: unknown) => T, opts?: CallOptions): Promise<T> {
+async function callValidated<T>(
+  system: string,
+  userParts: GeminiPart[],
+  parse: (raw: unknown) => T,
+  opts?: CallOptions,
+  responseMimeType: "application/json" | "text/plain" = "application/json",
+): Promise<T> {
   const primary = process.env.GEMINI_MODEL || "gemini-flash-latest";
   const configuredFallback = process.env.GEMINI_FALLBACK_MODEL;
   const alts = [configuredFallback, ...FALLBACK_CANDIDATES].filter(
     (m): m is string => Boolean(m && m !== primary),
   );
+  const invoke = (m: string) =>
+    responseMimeType === "text/plain"
+      ? callGeminiRawOnce(system, userParts, "text/plain", m, opts)
+      : callJsonOnce(system, userParts, m, opts);
   try {
-    return parse(await callJsonOnce(system, userParts, primary, opts));
+    return parse(await invoke(primary));
   } catch (e) {
     if (e instanceof ModelUnavailable && e.reason === "no_key") throw e;
     const isCapacity =
@@ -91,7 +109,7 @@ async function callValidated<T>(system: string, userParts: GeminiPart[], parse: 
       (e instanceof Error && e.name === "AbortError");
     const retryModel = isCapacity && alts.length > 0 ? alts[0] : primary;
     try {
-      return parse(await callJsonOnce(system, userParts, retryModel, opts));
+      return parse(await invoke(retryModel));
     } catch (e2) {
       if (e2 instanceof ModelUnavailable) throw e2;
       throw new ModelUnavailable("failed", "Model output was not valid");
@@ -117,37 +135,36 @@ export function callAnswersGemini(items: AnswerInput[], hint: string): Promise<A
   );
 }
 
-const ExtractMediaSchema = z.object({
-  text: z.string(),
-  sourceNote: z.string().max(160).catch(""),
-});
-
-const EXTRACT_MEDIA_SCHEMA = {
-  type: "OBJECT",
-  properties: {
-    text: { type: "STRING" },
-    sourceNote: { type: "STRING" },
-  },
-  required: ["text", "sourceNote"],
-};
-
-const EXTRACT_MEDIA_PROMPT = `You accurately transcribe project requests, briefs, specifications, messages, or documents from an uploaded image, screenshot, PDF, or audio note.
+const EXTRACT_MEDIA_PROMPT = `Transcribe all readable text, requirements, messages, or specifications from this uploaded screenshot, PDF, document, or audio note verbatim.
 Rules:
-- ALWAYS transcribe the full readable text and requirements present in the file in natural reading order — whether it is a chat screenshot (WhatsApp, Slack, Email, IG DM), a PDF specification/brief/assignment/proposal, a photo of notes, or an audio recording.
-- For mobile chat screenshots only: strip phone status bar chrome (battery %, signal bars, clock, "Type a message", read-receipt ticks), and keep the message content in order.
-- Keep exact wording, dates, numbers, currency symbols, page counts, URLs, Hinglish/Devanagari/non-English phrases verbatim — do NOT summarize, paraphrase, translate, or rewrite vague words.
-- Only return {"text": "", "sourceNote": "No readable text found in file."} if the file is completely blank or completely illegible.
-- Return valid JSON ONLY with keys "text" and "sourceNote" (e.g. "WhatsApp screenshot", "PDF document", "Voice note").`;
+- Output ONLY the extracted text itself — no commentary, no markdown code blocks, no intro like "Here is the text:".
+- For mobile chat screenshots, skip phone status-bar chrome (battery %, signal, clock, "Type a message", read-receipt ticks) and keep the message text in natural reading order.
+- Keep exact wording, numbers, dates, currency symbols, URLs, and Hinglish/Devanagari/non-English phrases verbatim — do NOT summarize or rewrite vague words.
+- If the file is longer than 4,500 characters, stop cleanly around 4,500 characters.
+- Only if the file is completely blank or completely illegible, output exactly: [[EMPTY]]`;
 
-/** Extract raw text from an uploaded image, PDF, or audio file via Gemini multimodal. */
+function inferSourceLabel(mimeType: string): string {
+  if (mimeType === "application/pdf") return "PDF document";
+  if (mimeType.startsWith("audio/")) return "voice note";
+  return "screenshot / image";
+}
+
+/** Extract raw text from an uploaded image, PDF, or audio file via Gemini multimodal (plain text, zero JSON escaping failures). */
 export function callExtractMediaGemini(mimeType: string, base64Data: string): Promise<{ text: string; sourceNote: string }> {
   return callValidated(
     EXTRACT_MEDIA_PROMPT,
     [
-      { text: "Transcribe all readable message or document text from this file verbatim as JSON." },
+      { text: "Transcribe all readable text from this file verbatim." },
       { inlineData: { mimeType, data: base64Data } },
     ],
-    (raw) => ExtractMediaSchema.parse(raw),
-    { timeoutMs: 45000, maxOutputTokens: 4096, responseSchema: EXTRACT_MEDIA_SCHEMA },
+    (raw) => {
+      const cleaned = String(raw ?? "").trim();
+      if (!cleaned || cleaned === "[[EMPTY]]") {
+        return { text: "", sourceNote: "No readable text found in file." };
+      }
+      return { text: cleaned, sourceNote: inferSourceLabel(mimeType) };
+    },
+    { timeoutMs: 45000, maxOutputTokens: 2048 },
+    "text/plain",
   );
 }
