@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { analyse } from "../lib/analyse";
 import { buildBrief, buildOutOfScope, syncChecklistWithFields, TBC } from "../lib/brief";
+import { buildMailtoShareUrl, buildWhatsAppShareUrl, CLARIFY_VERSION, decodeClarifyFragment, encodeClarifyLink, formatClarifyReply, MAX_CLARIFY_URL_LEN } from "../lib/clarifyLink";
 import { findQuote } from "../lib/verifyQuotes";
 import { scanVague } from "../lib/rules";
 import { SAMPLES } from "../lib/samples";
@@ -398,6 +399,106 @@ async function t(name: string, fn: () => void | Promise<void>) {
     assert.ok(finalMessage(a, brief.fields, "standard").startsWith("Here is what we have for your"));
     assert.ok(finalMessage(a, brief.fields, "whatsapp").includes("*Website Scope Summary*"));
     assert.ok(finalMessage(a, brief.fields, "email").includes("Subject: Project Scope Confirmation"));
+  });
+
+  await t("clarifyLink: encode/decode round trip, High-first sort, and reply format", async () => {
+    const res = await encodeClarifyLink({
+      baseUrl: "https://breif-read.vercel.app",
+      projectType: "website",
+      context: "Bakery website",
+      includeContext: true,
+      questions: [
+        { id: "q_low", priority: "Low", question: "Who are the main users?", topic: "audience" },
+        { id: "q_high", priority: "High", question: "What is your budget?", topic: "budget" },
+        { id: "q_med", priority: "Medium", question: "What style do you want?", topic: "design", options: ["Minimal", "Bold", "Not sure"] },
+      ],
+    });
+    assert.ok(res.url.startsWith("https://breif-read.vercel.app/clarify#"));
+    assert.equal(res.droppedContext, false);
+    const decoded = await decodeClarifyFragment(res.url);
+    assert.equal(decoded.ok, true);
+    if (decoded.ok) {
+      assert.equal(decoded.data.v, CLARIFY_VERSION);
+      assert.equal(decoded.data.context, "Bakery website");
+      assert.deepEqual(decoded.data.questions.map((q) => q.priority), ["High", "Medium", "Low"]);
+      const reply = formatClarifyReply(decoded.data.questions, { q_high: "Rs 25,000", q_med: "Minimal", q_low: "Families" }, { q_low: true });
+      assert.equal(reply, "1. What is your budget?: Rs 25,000\n2. What style do you want?: Minimal");
+      assert.ok(buildWhatsAppShareUrl(reply).startsWith("https://wa.me/?text="));
+      assert.ok(buildMailtoShareUrl("website", reply).startsWith("mailto:?subject="));
+    }
+  });
+
+  await t("clarifyLink: drops optional context first on long links and warns if still > limit", async () => {
+    const manyQs = Array.from({ length: 10 }, (_, i) => ({
+      id: `q${i}`,
+      priority: "High" as const,
+      question: `Question number ${i + 1} with lots of distinct explanatory words ${i * 17} so compression cannot shrink everything under limit?`,
+      topic: "features" as const,
+      options: [`Distinct option A-${i}-${Math.sin(i + 1)}`, `Distinct option B-${i}-${Math.cos(i + 2)}`, `Distinct option C-${i}`, "Not sure"],
+    }));
+    const res = await encodeClarifyLink({
+      baseUrl: "https://example.com",
+      projectType: "website",
+      questions: manyQs,
+      context: "Short context " + "xyz ".repeat(50),
+      includeContext: true,
+    });
+    const decoded = await decodeClarifyFragment(res.fragment);
+    assert.equal(decoded.ok, true);
+    if (res.url.length > MAX_CLARIFY_URL_LEN) assert.ok(res.tooLong && res.warning);
+    const medRes = await encodeClarifyLink({
+      baseUrl: "https://example.com/" + "a".repeat(1750),
+      projectType: "website",
+      questions: [{ id: "q1", priority: "High", question: "Budget?", topic: "budget" }],
+      context: "Unique context words " + Array.from({ length: 28 }, (_, i) => `word${i}`).join(" "),
+      includeContext: true,
+    });
+    assert.equal(medRes.droppedContext, true);
+    assert.ok(medRes.warning?.includes("context"));
+  });
+
+  await t("clarifyLink: rejects empty, malformed, and newer-version fragments + keeps XSS text literal", async () => {
+    assert.equal((await decodeClarifyFragment("")).ok, false);
+    assert.equal((await decodeClarifyFragment("#not-valid-prefix")).ok, false);
+    assert.equal((await decodeClarifyFragment("#u1.%%%bad%%%")).ok, false);
+    const futurePayload = { v: 99, projectType: "website", questions: [{ id: "q1", priority: "High", question: "Test?" }] };
+    const futureToken = "u1." + Buffer.from(JSON.stringify(futurePayload)).toString("base64url");
+    const verRes = await decodeClarifyFragment(`#${futureToken}`);
+    assert.equal(verRes.ok, false);
+    if (!verRes.ok) assert.equal(verRes.reason, "unsupported_version");
+
+    const xss = `<script>window.__xss=1</script><img src=x onerror=alert(1)>`;
+    const enc = await encodeClarifyLink({
+      baseUrl: "http://localhost:3000",
+      projectType: "website",
+      questions: [{ id: "qx", priority: "High", question: xss, options: [xss, "Not sure"] }],
+      context: xss,
+      includeContext: true,
+    });
+    const dec = await decodeClarifyFragment(enc.url);
+    assert.equal(dec.ok, true);
+    if (dec.ok) {
+      assert.equal(dec.data.questions[0].question, xss);
+      assert.equal(dec.data.context, xss);
+    }
+  });
+
+  await t("merge: rules-only fallback parses strict numbered clarify replies verbatim", async () => {
+    const req = "Need a modern bakery website ASAP";
+    const base = await analyse(req, "website", async () => { throw new Error("no key"); });
+    const clientReply = [
+      "1. What style do you want?: Minimal style",
+      "2. What is the exact deadline date, and is it fixed?: 20 January",
+      "3. What is your budget, even as a range?: Rs 25,000",
+      "4. Who will provide the text, photos and logo, and by when?: I will provide everything",
+    ].join("\n");
+    const merged = await mergeReply(base, req, clientReply, async () => { throw new Error("no key"); });
+    const replied = merged.items.filter((i) => i.origin === "reply" && i.label === "confirmed");
+    for (const item of replied) assert.equal(clientReply.slice(item.start!, item.end!), item.quote);
+    assert.ok(replied.some((i) => i.topic === "design" && i.quote === "Minimal style"));
+    assert.ok(replied.some((i) => i.topic === "deadline" && i.quote === "20 January"));
+    assert.ok(replied.some((i) => i.topic === "budget" && i.quote === "Rs 25,000"));
+    assert.ok(replied.some((i) => i.topic === "content" && i.quote === "I will provide everything"));
   });
 
   console.log(`\n${passed} tests passed`);

@@ -1,3 +1,4 @@
+import { TOPIC_INFO } from "./topics";
 import type { Item, ProjectType, Topic } from "./types";
 
 /** Starter list of vague words. Each one is flagged as Unclear with a quote. */
@@ -88,5 +89,88 @@ export function fallbackExtract(text: string): Omit<Item, "id">[] {
   add(/\b\d+\+?\s*(products|items|skus)\b/gi, "products", "deliverable", "Catalogue size");
   add(/\b(\d+|one|two|three|four|five)\s+(rounds?\s+of\s+(changes?|revisions?)|revisions?)\b/gi, "revisions", "constraint", "Revisions");
 
+  return out;
+}
+
+const REPLY_TOPIC_RULES: [Topic, RegExp][] = [
+  ["payments", /\b(payments?|payment methods?|upi|cards?)\b/i],
+  ["products", /\b(products?|catalogue|catalog|skus?)\b/i],
+  ["deliverables", /\b(deliverables?|final files?|formats?)\b/i],
+  ["done", /\b(definition of done|finished|accepted|sign[- ]?off)\b/i],
+  ["revisions", /\b(revisions?|rounds? of changes?)\b/i],
+  ["hosting", /\b(hosting|domain|server)\b/i],
+  ["platform", /\b(platform|where .* runs?|published|android|iphone)\b/i],
+  ["content", /\b(content|photos?|logo|text, photos)\b/i],
+  ["design", /\b(look and style|style|look|design|theme|aesthetic)\b/i],
+  ["pages", /\b(pages?|sections?)\b/i],
+  ["features", /\b(features?|functions?|must it (be able to )?do)\b/i],
+  ["deadline", /\b(deadline|exact date|when|timeline|fixed)\b/i],
+  ["budget", /\b(budget|amount|range|cost|price)\b/i],
+  ["audience", /\b(audience|main users|customers)\b/i],
+];
+
+function topicForPrompt(promptPart: string): Topic | null {
+  const lower = promptPart.toLowerCase();
+  for (const [topic, info] of Object.entries(TOPIC_INFO) as [Topic, { label: string; question: string }][]) {
+    if (topic === "other") continue;
+    if (lower === info.label.toLowerCase() || lower === info.question.toLowerCase().replace(/[?:]+$/, "")) return topic;
+  }
+  for (const [topic, re] of REPLY_TOPIC_RULES) {
+    if (re.test(promptPart)) return topic;
+  }
+  return null;
+}
+
+/** Deterministic parser for numbered clarification replies ("1. Style: Minimal") plus regex fallback. */
+export function extractReplyFromText(reply: string): Omit<Item, "id">[] {
+  const out: Omit<Item, "id">[] = [];
+  const seen = new Set<string>();
+  const lines = reply.split(/\r?\n/);
+  let offset = 0;
+
+  for (const rawLine of lines) {
+    const lineLen = rawLine.length;
+    const m = rawLine.match(/^\s*\d+[.)]\s*(.+?)\s*:\s*(.+?)\s*$/);
+    if (m) {
+      const topic = topicForPrompt(m[1]);
+      const ans = m[2].trim();
+      const skip = /^(not sure|no idea|unsure|n\/a|skip|skipped|-+)$/i.test(ans);
+      const vagueOnly = scanVague(ans).some((v) => v.quote!.trim().toLowerCase() === ans.toLowerCase());
+      if (topic && ans.length >= 2 && !skip && !vagueOnly) {
+        const colonIdx = rawLine.indexOf(":", rawLine.indexOf(m[1]) + m[1].length);
+        const relStart = rawLine.indexOf(ans, colonIdx + 1);
+        if (relStart >= 0) {
+          const start = offset + relStart;
+          const end = start + ans.length;
+          const key = `${topic}:${start}:${end}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            out.push({
+              topic,
+              category: topic === "deadline" ? "date" : topic === "pages" || topic === "products" || topic === "deliverables" ? "deliverable" : topic === "features" || topic === "payments" ? "feature" : "decision",
+              label: "confirmed",
+              text: `${TOPIC_INFO[topic].label}: ${ans.slice(0, 80)}`,
+              quote: reply.slice(start, end),
+              why: "Matched numbered clarification reply.",
+              start,
+              end,
+              source: "rules",
+              origin: "reply",
+            });
+          }
+        }
+      }
+    }
+    offset += lineLen + (reply[offset + lineLen] === "\r" ? 2 : 1);
+  }
+
+  for (const d of fallbackExtract(reply)) {
+    const key = `${d.topic}:${d.start}:${d.end}`;
+    const alreadyTopic = out.some((x) => x.topic === d.topic && x.start! <= d.end! && d.start! <= x.end!);
+    if (!seen.has(key) && !alreadyTopic) {
+      seen.add(key);
+      out.push({ ...d, origin: "reply" });
+    }
+  }
   return out;
 }

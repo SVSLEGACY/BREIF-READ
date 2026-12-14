@@ -15,6 +15,7 @@ import QuestionsPanel from "@/components/QuestionsPanel";
 import ReplyMerge from "@/components/ReplyMerge";
 import ReviewList from "@/components/ReviewList";
 import { briefToText, buildBrief, buildOutOfScope, NOTE_ALSO, NOTE_PICKED, NOTE_TYPED, questionsToText, syncChecklistWithFields, TBC, type BriefField } from "@/lib/brief";
+import { encodeClarifyLink, type EncodeClarifyResult } from "@/lib/clarifyLink";
 import { finalMessage, type FinalTone } from "@/lib/final";
 import { buildDraftTitle, clearHistory, deleteHistoryEntry, loadHistory, saveHistoryEntry, type DraftSnapshot } from "@/lib/history";
 import { briefToMarkdown, questionsAsChat, questionsAsEmail, scopeSummary } from "@/lib/exports";
@@ -24,6 +25,15 @@ import { computeClarityPct, computeRisk, computeScore } from "@/lib/score";
 import { TYPE_LABEL } from "@/lib/topics";
 import type { Analysis, ProjectType, Question, Topic } from "@/lib/types";
 
+
+async function readJson<T>(res: Response): Promise<T & { error?: string }> {
+  const raw = await res.text();
+  try {
+    return JSON.parse(raw) as T & { error?: string };
+  } catch {
+    throw new Error(res.status === 413 ? "Uploaded file is too large." : "The server did not respond properly. Please try again.");
+  }
+}
 
 export default function Home() {
   const [text, setText] = useState("");
@@ -64,9 +74,11 @@ export default function Home() {
   const [replyTopics, setReplyTopics] = useState<Topic[]>([]);
   const [merging, setMerging] = useState(false);
   const [mergeError, setMergeError] = useState("");
+  const [clientLink, setClientLink] = useState<EncodeClarifyResult | null>(null);
 
   function loadSample() {
     setText(SAMPLES[sampleIdx % SAMPLES.length].text);
+    setError("");
     setExtractNotice("");
     setSampleIdx(sampleIdx + 1);
   }
@@ -85,6 +97,7 @@ export default function Home() {
     setMergedReply("");
     setReplyTopics([]);
     setMergeError("");
+    setClientLink(null);
     setActiveId(null);
     setShowFlags(false);
   }
@@ -159,7 +172,7 @@ export default function Home() {
       const form = new FormData();
       form.append("file", file);
       const res = await fetch("/api/extract", { method: "POST", body: form });
-      const data = await res.json();
+      const data = await readJson<{ text: string; truncated?: boolean; sourceNote?: string }>(res);
       if (!res.ok) throw new Error(data.error || "Could not read that file.");
       setText(data.text);
       const noteBits = [data.sourceNote || file.name];
@@ -199,10 +212,12 @@ export default function Home() {
     setApplyError("");
     setApplyNotice("");
     setMergeError("");
+    setClientLink(null);
     setActiveId(null);
     setShowFlags(false);
     setStep(entry.step);
     setHistoryOpen(false);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   async function run() {
@@ -215,7 +230,7 @@ export default function Home() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ text, projectType: type }),
       });
-      const data = await res.json();
+      const data = await readJson<Analysis>(res);
       if (!res.ok) throw new Error(data.error || "Something went wrong.");
       const a = data as Analysis;
       const b = buildBrief(a);
@@ -230,6 +245,7 @@ export default function Home() {
       setQuestions(a.questions);
       clearWorkspaceState();
       setStep(2);
+      window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
     } finally {
@@ -247,7 +263,7 @@ export default function Home() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ request: shownText, reply, analysis: base }),
       });
-      const data = await res.json();
+      const data = await readJson<Analysis>(res);
       if (!res.ok) throw new Error(data.error || "Something went wrong.");
       const m = data as Analysis;
       const nb = buildBrief(m);
@@ -267,6 +283,7 @@ export default function Home() {
       setQuestions(m.questions);
       setAnswers((a) => Object.fromEntries(Object.entries(a).filter(([id]) => m.questions.some((q) => q.id === id))));
       setMergedReply(reply.trim());
+      setClientLink(null);
       setActiveId(null);
     } catch (e) {
       setMergeError(e instanceof Error ? e.message : "Something went wrong.");
@@ -287,6 +304,7 @@ export default function Home() {
   }
 
   function pick(q: Question, option: string) {
+    setClientLink(null);
     if (answers[q.id] === option) {
       dropAnswer(q.id);
       if (option !== "Not sure") restoreField(q.topic);
@@ -302,6 +320,7 @@ export default function Home() {
   }
 
   function clearAnswer(q: Question) {
+    setClientLink(null);
     const had = answers[q.id];
     dropAnswer(q.id);
     setTyped((t) => ({ ...t, [q.id]: "" }));
@@ -328,7 +347,7 @@ export default function Home() {
           answers: pending.map((q) => ({ id: q.id, topic: q.topic, question: q.question, answer: typed[q.id].trim() })),
         }),
       });
-      const data = await res.json();
+      const data = await readJson<{ results: AnswerResult[]; notice?: string }>(res);
       if (!res.ok) throw new Error(data.error || "Something went wrong.");
       const results = data.results as AnswerResult[];
       let nextFields = fields;
@@ -352,6 +371,7 @@ export default function Home() {
       setFields(nextFields);
       setAnswers(nextAnswers);
       setNotes(nextNotes);
+      setClientLink(null);
       setTyped((t) => { const c = { ...t }; for (const r of results) c[r.id] = ""; return c; });
       if (data.notice) setApplyNotice(data.notice);
     } catch (e) {
@@ -441,9 +461,23 @@ export default function Home() {
     questions, answers, typed, notes, dismissed, mergedReply, replyTopics, tone,
   ]);
 
+  async function createClientLink(includeContext: boolean) {
+    if (!analysis || !openQuestions.length) return;
+    const baseUrl = typeof window !== "undefined" ? window.location.origin : "https://breif-read.vercel.app";
+    const result = await encodeClarifyLink({
+      baseUrl,
+      projectType: analysis.projectType,
+      questions: openQuestions,
+      context: shownText,
+      includeContext,
+    });
+    setClientLink(result);
+  }
+
   function goToStep(next: Step) {
     setActiveId(null);
     setStep(next);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   const labelFor = (q: Question): "missing" | "unclear" =>
@@ -538,7 +572,10 @@ export default function Home() {
             <textarea
               id="request"
               value={text}
-              onChange={(e) => setText(e.target.value)}
+              onChange={(e) => {
+                setText(e.target.value);
+                if (error) setError("");
+              }}
               readOnly={loading || extracting}
               rows={11}
               maxLength={4000}
@@ -618,7 +655,7 @@ export default function Home() {
                 <span className="font-bold text-yellow-600 dark:text-yellow-400">Yellow</span> = vague. Tap a highlight to see why.
               </span>
             </div>
-            {showFlags && visible.flags.length > 0 && <div className="mt-2.5"><FlagsPanel flags={visible.flags} onDismiss={(id) => setDismissed([...dismissed, id])} /></div>}
+            {showFlags && <div className="mt-2.5"><FlagsPanel flags={visible.flags} onDismiss={(id) => setDismissed([...dismissed, id])} /></div>}
           </section>
 
           <div className="grid min-w-0 gap-3 lg:grid-cols-12">
@@ -675,6 +712,9 @@ export default function Home() {
                 openCount={openQuestions.length}
                 getEmail={() => questionsAsEmail(analysis, openQuestions)}
                 getChat={() => questionsAsChat(openQuestions)}
+                hasContext={Boolean(shownText)}
+                linkResult={clientLink}
+                onCreateLink={createClientLink}
               />
               <ReplyMerge
                 reply={reply} setReply={setReply} onMerge={merge} merging={merging} error={mergeError}

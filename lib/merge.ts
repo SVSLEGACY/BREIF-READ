@@ -1,7 +1,7 @@
 import { mergeVagueWords, verifyItems, type Draft, type ModelCaller } from "./analyse";
 import { computeFlags } from "./contradictions";
 import { callGemini, ModelUnavailable } from "./gemini";
-import { fallbackExtract } from "./rules";
+import { extractReplyFromText } from "./rules";
 import { computeScore } from "./score";
 import { CHECKLISTS, TOPIC_INFO } from "./topics";
 import type { Analysis, Item, Topic } from "./types";
@@ -32,7 +32,7 @@ export async function mergeReply(
     notice = noKey
       ? "The AI model is not set up, so the reply was read with simple rules only. Some answers may be missed."
       : "The AI model did not respond correctly, so the reply was read with simple rules only. Some answers may be missed.";
-    drafts = fallbackExtract(reply).map((d) => ({ ...d, origin: "reply" as const }));
+    drafts = extractReplyFromText(reply);
   }
   // Vague words in the reply are still vague.
   mergeVagueWords(reply, drafts, "reply");

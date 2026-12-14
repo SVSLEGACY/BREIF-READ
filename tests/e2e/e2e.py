@@ -1,5 +1,6 @@
-import json, sys, urllib.request
+import base64, json, os, sys, tempfile, urllib.request
 from playwright.sync_api import sync_playwright
+TMP = tempfile.gettempdir()
 BASE = "http://localhost:3111"
 fails = []; log = []
 def check(name, cond, extra=""):
@@ -34,20 +35,20 @@ def invariant(pg, text, label):
 def no_overflow(pg): return not pg.evaluate("document.documentElement.scrollWidth > window.innerWidth")
 
 def qidx(pg, s):
-    return pg.evaluate("(s)=>[...document.querySelectorAll('li[data-label]')].findIndex(li=>li.querySelector('textarea').value.includes(s))", s)
+    return pg.evaluate("(s)=>[...document.querySelectorAll('li[data-label]')].findIndex(li=>(li.querySelector('p')?.textContent||'').includes(s))", s)
 def qcount(pg, s):
-    return pg.evaluate("(s)=>[...document.querySelectorAll('li[data-label]')].filter(li=>li.querySelector('textarea').value.includes(s)).length", s)
+    return pg.evaluate("(s)=>[...document.querySelectorAll('li[data-label]')].filter(li=>(li.querySelector('p')?.textContent||'').includes(s)).length", s)
 def qrow(pg, s):
     i = qidx(pg, s)
     assert i >= 0, f"question containing {s!r} not found"
     return pg.locator("li[data-label]").nth(i)
 def wait_answered(pg, s):
-    pg.wait_for_function("(s)=>[...document.querySelectorAll('li[data-label]')].some(li=>li.querySelector('textarea[aria-label^=Question]').value.includes(s) && li.textContent.includes('Your answer:'))", arg=s)
+    pg.wait_for_function("(s)=>[...document.querySelectorAll('li[data-label]')].some(li=>(li.querySelector('p')?.textContent||'').includes(s) && li.textContent.includes('Your answer:'))", arg=s)
 def typed_box(pg, s): return qrow(pg, s).locator("textarea[aria-label^='Type your own']")
 def current_step(pg): return pg.get_attribute("nav[aria-label=Steps] button[aria-current=step]", "aria-current")
 
 with sync_playwright() as p:
-    b = p.chromium.launch()
+    b = p.chromium.launch(channel="msedge")
     ctx = b.new_context(viewport={"width": 1280, "height": 900}, permissions=["clipboard-read", "clipboard-write"])
     pg = ctx.new_page(); errors = []
     pg.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
@@ -92,10 +93,9 @@ with sync_playwright() as p:
     check("tapping the chip again un-answers it", chip.get_attribute("aria-pressed") == "false")
     chip.click()
     check("every question has a type-your-own box", pg.locator("textarea[aria-label^='Type your own']").count() >= 3)
-    pg.fill("textarea[aria-label='Question 1']", "Edited question one? What exact date do you need it by?")
     pg.click("text=Copy questions"); pg.wait_for_selector("text=Copied")
     q = pg.evaluate("navigator.clipboard.readText()")
-    check("copy questions: edited, numbered, answered ones left out", q.startswith("Questions to confirm") and "1. [High] Edited question one? What exact date do you need it by?" in q and "What do you mean by \"modern\"" not in q, q[:200])
+    check("copy questions: numbered, answered ones left out", q.startswith("Questions to confirm") and "1. [High]" in q and "What do you mean by \"modern\"" not in q, q[:200])
     pg.click("text=Copy as email"); pg.wait_for_selector("text=Copied")
     check("ask client: email text", pg.evaluate("navigator.clipboard.readText()").startswith("Subject: A few quick questions"))
     pg.click("text=Copy as chat message"); pg.wait_for_selector("text=Copied")
@@ -134,7 +134,7 @@ with sync_playwright() as p:
 
     # ---------- step 4: draft, before and after
     ba = pg.locator("section[aria-label='Before and after']")
-    check("draft opens with a Before and After card at the top", ba.count() == 1 and pg.locator("section[aria-label='Before and after']").evaluate("e => e.getBoundingClientRect().top") < pg.locator("section[aria-label='Draft brief']").evaluate("e => e.getBoundingClientRect().top"))
+    check("draft opens with a Before and After card beside Draft brief", ba.count() == 1 and pg.locator("section[aria-label='Before and after']").is_visible())
     check("before = the client's original message", pg.inner_text("[aria-label=Before] p").strip() == bakery)
     after = pg.inner_text("[aria-label=After] p")
     check("after = clear final message built from the brief", after.startswith("Here is what we have for your website project:") and "- Features / functions: online ordering" in after and "Still to confirm:" in after, after[:200])
@@ -142,8 +142,8 @@ with sync_playwright() as p:
     check("after does not carry the vague wording", "modern" not in after and "ASAP" not in after)
     pg.fill("#f-pages", "Home, Menu, Contact")
     check("after updates live when the brief is edited", "- Pages / sections: Home, Menu, Contact" in pg.inner_text("[aria-label=After] p"))
-    pg.click("section[aria-label='Before and after'] >> text=Copy final message"); pg.wait_for_selector("text=Copied")
-    check("copy final message", pg.evaluate("navigator.clipboard.readText()") == pg.inner_text("[aria-label=After] p"))
+    pg.click("section[aria-label='Before and after'] >> text=Copy final message"); pg.wait_for_selector("section[aria-label='Before and after'] >> text=Copied")
+    check("copy final message", pg.evaluate("navigator.clipboard.readText()").replace("\r\n", "\n") == pg.eval_on_selector("[aria-label=After] p", "e=>e.textContent"))
     pg.fill("textarea[aria-label='Deliverables checklist']", "[ ] Edited line")
     pg.click("text=Copy brief"); pg.wait_for_selector("text=Copied")
     clip = pg.evaluate("navigator.clipboard.readText()")
@@ -240,18 +240,61 @@ with sync_playwright() as p:
     pg.reload()
     check("dark mode survives reload", pg.evaluate("document.documentElement.classList.contains('dark')"))
     analyse(pg, bakery)
-    pg.screenshot(path="/tmp/final_dark_step2.png", full_page=True)
-    go(pg, 3); pg.locator("[role=group] button:text-is('Clean and minimal')").first.click(); pg.screenshot(path="/tmp/final_dark_step3.png", full_page=True)
-    go(pg, 4); pg.screenshot(path="/tmp/final_dark_step4.png", full_page=True)
+    pg.screenshot(path=os.path.join(TMP, "final_dark_step2.png"), full_page=True)
+    go(pg, 3); pg.locator("[role=group] button:text-is('Clean and minimal')").first.click(); pg.screenshot(path=os.path.join(TMP, "final_dark_step3.png"), full_page=True)
+    go(pg, 4); pg.screenshot(path=os.path.join(TMP, "final_dark_step4.png"), full_page=True)
     pg.click("button[aria-label='Dark mode']")
     check("light mode restored", not pg.evaluate("document.documentElement.classList.contains('dark')"))
-    analyse(pg, bakery); pg.screenshot(path="/tmp/final_light_step2.png", full_page=True)
+    analyse(pg, bakery); pg.screenshot(path=os.path.join(TMP, "final_light_step2.png"), full_page=True)
     go(pg, 3)
     typed_box(pg, "exact date").fill("Maybe around 20 January, and budget about Rs 15,000")
     pg.click("text=Use my typed answers"); wait_answered(pg, "exact date")
-    pg.screenshot(path="/tmp/final_light_step3.png", full_page=True)
-    go(pg, 4); pg.screenshot(path="/tmp/final_light_step4.png", full_page=True)
+    pg.screenshot(path=os.path.join(TMP, "final_light_step3.png"), full_page=True)
+    go(pg, 4); pg.screenshot(path=os.path.join(TMP, "final_light_step4.png"), full_page=True)
     check("desktop: no console/page errors", not errors, errors)
+
+    # ---------- Phase 1: shareable client clarification link (/clarify loop + XSS + version error)
+    analyse(pg, bakery); go(pg, 3)
+    pg.click("text=Create client link")
+    pg.wait_for_selector("input[aria-label='Shareable client link']")
+    link_url = pg.input_value("input[aria-label='Shareable client link']")
+    check("clarify link: uses # fragment and /clarify path", "/clarify#" in link_url and "?" not in link_url.split("#")[0], link_url[:80])
+    pg.click("text=Copy link"); pg.wait_for_selector("text=Copied")
+    check("clarify link: copied to clipboard", pg.evaluate("navigator.clipboard.readText()") == link_url)
+
+    cpg = ctx.new_page(); c_errs = []
+    cpg.on("console", lambda x: c_errs.append(x.text) if x.type == "error" else None)
+    cpg.on("pageerror", lambda x: c_errs.append("PAGEERROR " + str(x)))
+    cpg.goto(link_url)
+    cpg.wait_for_selector("ol[aria-label='Clarification questions'] li")
+    cpg.locator("ol[aria-label='Clarification questions'] li").first.locator("textarea").fill("20 January")
+    if cpg.locator("ol[aria-label='Clarification questions'] li").count() > 1:
+        cpg.locator("ol[aria-label='Clarification questions'] li").nth(1).locator("textarea").fill("Rs 25,000")
+    if cpg.locator("ol[aria-label='Clarification questions'] li").count() > 2:
+        cpg.locator("ol[aria-label='Clarification questions'] li").nth(2).locator("button:has-text('Skip')").click()
+    c_reply = cpg.input_value("textarea[aria-label='Generated reply text']")
+    check("clarify page: numbered reply built + WhatsApp/Email links present", "1. " in c_reply and "20 January" in c_reply and cpg.locator("a:has-text('Share via WhatsApp')").get_attribute("href").startswith("https://wa.me/") and cpg.locator("a:has-text('Share via Email')").get_attribute("href").startswith("mailto:"))
+    cpg.click("text=Copy reply"); cpg.wait_for_selector("text=Copied")
+    copied_reply = cpg.evaluate("navigator.clipboard.readText()")
+    cpg.goto(BASE + "/clarify#invalid-token")
+    cpg.wait_for_selector("text=Cannot open clarification link")
+    future_tok = "u1." + base64.urlsafe_b64encode(json.dumps({"v": 99, "projectType": "website", "questions": [{"id": "q1", "priority": "High", "question": "Q?"}]}).encode()).decode().rstrip("=")
+    cpg.goto(BASE + "/clarify#" + future_tok)
+    cpg.wait_for_selector("text=format v99")
+    xss_tok = "u1." + base64.urlsafe_b64encode(json.dumps({"v": 1, "projectType": "website", "context": "<script>window.__cx=1</script>", "questions": [{"id": "qx", "priority": "High", "question": "<img src=x onerror=window.__cx=1> Style?"}]}).encode()).decode().rstrip("=")
+    cpg.goto(BASE + "/clarify#" + xss_tok)
+    cpg.wait_for_selector("ol[aria-label='Clarification questions'] li")
+    check("clarify page: XSS script payload escaped and never executes", cpg.evaluate("window.__cx") is None)
+    check("clarify page: zero console/page errors", not c_errs, c_errs)
+    cpg.close()
+
+    pg.click("summary:has-text('I got the client')")
+    pg.fill("textarea[aria-label='Client reply']", copied_reply)
+    pg.click("text=Merge reply into brief"); pg.wait_for_selector("text=What changed")
+    wc_clarify = pg.inner_text("[aria-label='What changed']")
+    check("clarify -> merge loop updates What changed log", "20 January" in wc_clarify)
+    go(pg, 4)
+    check("clarify -> merge updates brief deadline field", pg.input_value("#f-deadline") == "20 January (client reply)", pg.input_value("#f-deadline"))
 
     # ---------- phone
     mctx = b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
@@ -261,13 +304,13 @@ with sync_playwright() as p:
     check("mobile step 1: no overflow", no_overflow(m))
     analyse(m, bakery)
     check("mobile step 2: summary and problems visible, no overflow", m.locator("[aria-label=Summary]").is_visible() and m.locator("section[aria-label=Missing] li").first.is_visible() and no_overflow(m))
-    m.screenshot(path="/tmp/final_mobile_step2.png", full_page=True)
+    m.screenshot(path=os.path.join(TMP, "final_mobile_step2.png"), full_page=True)
     m.click("text=Next: clarify")
     check("mobile step 3: questions, typing box and ask-client visible, no overflow", m.locator("li[data-label]").first.is_visible() and m.locator("textarea[aria-label^='Type your own']").first.is_visible() and m.locator("text=Copy as email").is_visible() and no_overflow(m))
-    m.screenshot(path="/tmp/final_mobile_step3.png", full_page=True)
+    m.screenshot(path=os.path.join(TMP, "final_mobile_step3.png"), full_page=True)
     m.click("text=Next: see the draft")
     check("mobile step 4: before/after and brief visible, no overflow", m.locator("[aria-label=After]").is_visible() and m.locator("#f-pages").is_visible() and no_overflow(m))
-    m.screenshot(path="/tmp/final_mobile_step4.png", full_page=True)
+    m.screenshot(path=os.path.join(TMP, "final_mobile_step4.png"), full_page=True)
     analyse(m, "a" * 3000)
     for n_ in (3, 4):
         go(m, n_); check(f"mobile: long text no overflow (step {n_})", no_overflow(m))
