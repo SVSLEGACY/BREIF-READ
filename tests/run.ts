@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { analyse } from "../lib/analyse";
 import { buildBrief, buildOutOfScope, syncChecklistWithFields, TBC } from "../lib/brief";
 import { buildMailtoShareUrl, buildWhatsAppShareUrl, CLARIFY_VERSION, decodeClarifyFragment, encodeClarifyLink, formatClarifyReply, MAX_CLARIFY_URL_LEN } from "../lib/clarifyLink";
+import { diffSnapshots, formatChangeSummary } from "../lib/diff";
+import { appendBriefSnapshot, createBriefSnapshot, MAX_SNAPSHOTS_PER_DRAFT, sanitizeSnapshots } from "../lib/snapshots";
 import { findQuote } from "../lib/verifyQuotes";
 import { scanVague } from "../lib/rules";
 import { SAMPLES } from "../lib/samples";
@@ -499,6 +501,77 @@ async function t(name: string, fn: () => void | Promise<void>) {
     assert.ok(replied.some((i) => i.topic === "deadline" && i.quote === "20 January"));
     assert.ok(replied.some((i) => i.topic === "budget" && i.quote === "Rs 25,000"));
     assert.ok(replied.some((i) => i.topic === "content" && i.quote === "I will provide everything"));
+  });
+
+  await t("snapshots: append caps at 20 while preserving Original request, sanitize handles corrupt storage", async () => {
+    const a = await analyse("Need a 5-page website by 20 January.", "website");
+    const b = buildBrief(a);
+    let snaps = [createBriefSnapshot({ label: "Original request", analysis: a, fields: b.fields, checklist: b.checklist, outOfScope: "", timestamp: 1000 })];
+    for (let i = 1; i <= 25; i++) {
+      snaps = appendBriefSnapshot(snaps, createBriefSnapshot({
+        label: "Manual edit",
+        note: `Rev ${i}`,
+        analysis: a,
+        fields: b.fields,
+        checklist: b.checklist,
+        outOfScope: "",
+        timestamp: 1000 + i * 1000,
+      }));
+    }
+    assert.equal(snaps.length, MAX_SNAPSHOTS_PER_DRAFT);
+    assert.equal(snaps[0].label, "Original request");
+    assert.equal(snaps[snaps.length - 1].note, "Rev 25");
+
+    assert.deepEqual(sanitizeSnapshots("corrupt"), []);
+    assert.deepEqual(sanitizeSnapshots(null), []);
+    const partial = sanitizeSnapshots([{ bad: true }, { id: "s1", timestamp: 123, label: "Original request", fields: [], clarityPct: 50 }]);
+    assert.equal(partial.length, 1);
+    assert.equal(partial[0].id, "s1");
+  });
+
+  await t("diff: detects added, changed, removed, unchanged, reordered fields and formats summary tones", async () => {
+    const req = "Need an online ordering bakery website.";
+    const a = await analyse(req, "website");
+    const baseBrief = buildBrief(a);
+    const sOrig = createBriefSnapshot({ label: "Original request", analysis: a, fields: baseBrief.fields, checklist: baseBrief.checklist, outOfScope: "", timestamp: 1700000000000 });
+
+    // Reordered fields + added budget (reply) + changed features + removed pages if previously present
+    const fieldsMid = [
+      ...baseBrief.fields.slice().reverse().map((f) =>
+        f.key === "pages" ? { ...f, value: "5 pages" } :
+        f.key === "budget" ? { ...f, value: "Rs 25,000 (client reply)" } : f,
+      ),
+    ];
+    const sMid = createBriefSnapshot({ label: "Client reply merged", analysis: a, fields: fieldsMid, checklist: baseBrief.checklist, outOfScope: "", timestamp: 1700003600000 });
+
+    const fieldsLate = fieldsMid.map((f) =>
+      f.key === "pages" ? { ...f, value: TBC } : // removed
+      f.key === "features" ? { ...f, value: "online ordering + table booking", note: NOTE_PICKED } :
+      f.key === "deadline" ? { ...f, value: "20 January", note: NOTE_PICKED } : f,
+    );
+    const sLate = createBriefSnapshot({ label: "Manual edit", analysis: a, fields: fieldsLate, checklist: baseBrief.checklist, outOfScope: "Changed", timestamp: 1700007200000 });
+
+    const d1 = diffSnapshots(sOrig, sMid, sOrig);
+    assert.ok(d1.added.some((e) => e.key === "budget" && e.source === "client reply" && e.addedAfterOriginal));
+    assert.ok(d1.added.some((e) => e.key === "pages" && e.addedAfterOriginal));
+    assert.ok(d1.unchanged.some((e) => e.key === "features"));
+    assert.equal(d1.removed.length, 0);
+
+    const d2 = diffSnapshots(sMid, sLate, sOrig);
+    assert.ok(d2.added.some((e) => e.key === "deadline" && e.source === "your answer" && e.addedAfterOriginal));
+    assert.ok(d2.changed.some((e) => e.key === "features" && e.before === "online ordering" && e.after === "online ordering + table booking"));
+    assert.ok(d2.removed.some((e) => e.key === "pages" && e.before === "5 pages"));
+
+    const noDiff = diffSnapshots(sOrig, sOrig, sOrig);
+    assert.equal(noDiff.added.length + noDiff.changed.length + noDiff.removed.length, 0);
+    assert.ok(formatChangeSummary(sOrig, sOrig, noDiff, "standard").includes("No confirmed scope changes"));
+
+    const sumStd = formatChangeSummary(sOrig, sLate, diffSnapshots(sOrig, sLate, sOrig), "standard");
+    const sumWa = formatChangeSummary(sOrig, sLate, diffSnapshots(sOrig, sLate, sOrig), "whatsapp");
+    const sumMail = formatChangeSummary(sOrig, sLate, diffSnapshots(sOrig, sLate, sOrig), "email");
+    assert.ok(sumStd.includes("Rs 25,000") && sumStd.includes("added after original request"));
+    assert.ok(sumWa.includes("*Scope Update") && sumWa.includes("*Added:*"));
+    assert.ok(sumMail.includes("Subject: Brief Scope Update Summary") && sumMail.includes("20 January"));
   });
 
   console.log(`\n${passed} tests passed`);

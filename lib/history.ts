@@ -1,5 +1,6 @@
 import type { BriefField } from "./brief";
 import type { FinalTone } from "./final";
+import { sanitizeSnapshots, type BriefSnapshot } from "./snapshots";
 import type { Analysis, ProjectType, Question, Topic } from "./types";
 
 const STORAGE_KEY = "briefready.history.v1";
@@ -31,6 +32,7 @@ export interface DraftSnapshot {
   mergedReply: string;
   replyTopics: Topic[];
   tone: FinalTone;
+  snapshots?: BriefSnapshot[];
 }
 
 export function buildDraftTitle(text: string): string {
@@ -48,7 +50,9 @@ export function loadHistory(): DraftSnapshot[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter((x): x is DraftSnapshot => Boolean(x && typeof x.id === "string" && x.analysis && Array.isArray(x.fields)));
+    return parsed
+      .filter((x): x is DraftSnapshot => Boolean(x && typeof x.id === "string" && x.analysis && Array.isArray(x.fields)))
+      .map((x) => ({ ...x, snapshots: sanitizeSnapshots(x.snapshots) }));
   } catch {
     return [];
   }

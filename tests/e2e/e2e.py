@@ -296,6 +296,23 @@ with sync_playwright() as p:
     go(pg, 4)
     check("clarify -> merge updates brief deadline field", pg.input_value("#f-deadline") == "20 January (client reply)", pg.input_value("#f-deadline"))
 
+    # ---------- Phase 2: brief revision history & scope-creep diff
+    pg.click("button:has-text('Save snapshot')")
+    pg.wait_for_selector("text=Snapshot saved")
+    pg.click("header button:has-text('History')")
+    pg.wait_for_selector("[role=dialog][aria-label='Draft history']")
+    check("history opens on Revisions & diff with timeline >= 3 snapshots", pg.locator("section[aria-label='Snapshot timeline'] li").count() >= 3)
+    pg.fill("input[aria-label='Snapshot note']", "Agreed after client call")
+    pg.click("[role=dialog] button:has-text('Save snapshot')")
+    check("manual snapshot with note appears in timeline", "Agreed after client call" in pg.inner_text("section[aria-label='Snapshot timeline']"))
+    diff_box = pg.inner_text("section[aria-label='Scope-creep diff']")
+    check("scope-creep diff shows Added after original request", "Added" in diff_box and "20 January" in diff_box and "Added after original request" in diff_box, diff_box[:250])
+    pg.click("section[aria-label='Scope-creep diff'] button:has-text('Copy change summary')")
+    pg.wait_for_selector("section[aria-label='Scope-creep diff'] button:has-text('Copied')")
+    change_clip = pg.evaluate("navigator.clipboard.readText()")
+    check("copy change summary outputs verified quote summary", "20 January" in change_clip and "added after original request" in change_clip, change_clip[:200])
+    pg.click("[role=dialog] button:has-text('Close')")
+
     # ---------- phone
     mctx = b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
     m = mctx.new_page(); merr = []

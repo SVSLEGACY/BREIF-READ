@@ -18,6 +18,7 @@ import { briefToText, buildBrief, buildOutOfScope, NOTE_ALSO, NOTE_PICKED, NOTE_
 import { encodeClarifyLink, type EncodeClarifyResult } from "@/lib/clarifyLink";
 import { finalMessage, type FinalTone } from "@/lib/final";
 import { buildDraftTitle, clearHistory, deleteHistoryEntry, loadHistory, saveHistoryEntry, type DraftSnapshot } from "@/lib/history";
+import { appendBriefSnapshot, createBriefSnapshot, type BriefSnapshot } from "@/lib/snapshots";
 import { briefToMarkdown, questionsAsChat, questionsAsEmail, scopeSummary } from "@/lib/exports";
 import type { AnswerResult } from "@/lib/answers";
 import { SAMPLES } from "@/lib/samples";
@@ -56,6 +57,8 @@ export default function Home() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [history, setHistory] = useState<DraftSnapshot[]>([]);
+  const [snapshots, setSnapshots] = useState<BriefSnapshot[]>([]);
+  const [snapshotFeedback, setSnapshotFeedback] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -98,12 +101,15 @@ export default function Home() {
     setReplyTopics([]);
     setMergeError("");
     setClientLink(null);
+    setSnapshotFeedback("");
     setActiveId(null);
     setShowFlags(false);
   }
 
   function startFresh() {
     setSessionId(null);
+    setSnapshots([]);
+    setSnapshotFeedback("");
     setText("");
     setType("auto");
     setError("");
@@ -206,6 +212,20 @@ export default function Home() {
     setMergedReply(entry.mergedReply ?? "");
     setReplyTopics(entry.replyTopics ?? []);
     setTone(entry.tone === "whatsapp" || entry.tone === "email" ? entry.tone : "standard");
+    setSnapshots(
+      entry.snapshots?.length
+        ? entry.snapshots
+        : [
+            createBriefSnapshot({
+              label: "Original request",
+              analysis: entry.base ?? entry.analysis,
+              fields: entry.baseFields ?? entry.fields ?? [],
+              checklist: entry.checklist ?? "",
+              outOfScope: entry.outOfScope ?? "",
+              timestamp: entry.updatedAt,
+            }),
+          ],
+    );
     setReply("");
     setError("");
     setExtractNotice("");
@@ -213,6 +233,7 @@ export default function Home() {
     setApplyNotice("");
     setMergeError("");
     setClientLink(null);
+    setSnapshotFeedback("");
     setActiveId(null);
     setShowFlags(false);
     setStep(entry.step);
@@ -244,6 +265,15 @@ export default function Home() {
       setChecklist(b.checklist);
       setQuestions(a.questions);
       clearWorkspaceState();
+      const origSnap = createBriefSnapshot({
+        label: "Original request",
+        analysis: a,
+        fields: b.fields,
+        checklist: b.checklist,
+        outOfScope: buildOutOfScope(b.fields, a.flags),
+        answeredTopics: [],
+      });
+      setSnapshots([origSnap]);
       setStep(2);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (e) {
@@ -270,18 +300,47 @@ export default function Home() {
       const answeredNow = new Set<Topic>(m.items.filter((i) => i.origin === "reply" && i.label === "confirmed").map((i) => i.topic));
       const touched = new Set<Topic>([...replyTopics, ...answeredNow]);
       const prev = new Map(fields.map((f) => [f.key, f]));
-      setFields(nb.fields.map((f) => (touched.has(f.key as Topic) || !prev.has(f.key) ? f : prev.get(f.key)!)));
+      const nextFields = nb.fields.map((f) => (touched.has(f.key as Topic) || !prev.has(f.key) ? f : prev.get(f.key)!));
+      setFields(nextFields);
       setBaseFields(nb.fields);
-      if (!checklistEdited) setChecklist(nb.checklist);
-      else {
+      let nextChecklist = checklist;
+      if (!checklistEdited) {
+        nextChecklist = nb.checklist;
+        setChecklist(nb.checklist);
+      } else {
         const have = new Set(checklist.split("\n"));
         const extra = nb.checklist.split("\n").filter((l) => l && !have.has(l));
-        if (extra.length) setChecklist(checklist + "\n" + extra.join("\n"));
+        if (extra.length) {
+          nextChecklist = checklist + "\n" + extra.join("\n");
+          setChecklist(nextChecklist);
+        }
       }
+      const nextEffectiveChecklist = checklistEdited ? nextChecklist : syncChecklistWithFields(nextChecklist, nextFields);
+      const nextQuestions = m.questions;
+      const nextAnswers = Object.fromEntries(Object.entries(answers).filter(([id]) => nextQuestions.some((q) => q.id === id)));
+      const nextAnswered = new Set<Topic>();
+      for (const q of nextQuestions) if (q.topic && nextAnswers[q.id] && nextAnswers[q.id] !== "Not sure") nextAnswered.add(q.topic);
+      for (const f of nextFields) if (f.value.trim() && f.value.trim() !== TBC) nextAnswered.add(f.key as Topic);
+      const nextOos = outOfScopeEdited
+        ? customOutOfScope
+        : buildOutOfScope(nextFields, m.flags.filter((f) => !dismissed.includes(f.id)));
+      setSnapshots((prevSnaps) =>
+        appendBriefSnapshot(
+          prevSnaps,
+          createBriefSnapshot({
+            label: "Client reply merged",
+            analysis: m,
+            fields: nextFields,
+            checklist: nextEffectiveChecklist,
+            outOfScope: nextOos,
+            answeredTopics: [...nextAnswered],
+          }),
+        ),
+      );
       setReplyTopics([...answeredNow]);
       setAnalysis(m);
-      setQuestions(m.questions);
-      setAnswers((a) => Object.fromEntries(Object.entries(a).filter(([id]) => m.questions.some((q) => q.id === id))));
+      setQuestions(nextQuestions);
+      setAnswers(nextAnswers);
       setMergedReply(reply.trim());
       setClientLink(null);
       setActiveId(null);
@@ -373,6 +432,28 @@ export default function Home() {
       setNotes(nextNotes);
       setClientLink(null);
       setTyped((t) => { const c = { ...t }; for (const r of results) c[r.id] = ""; return c; });
+      if (analysis) {
+        const nextAnswered = new Set<Topic>();
+        for (const q of questions) if (q.topic && nextAnswers[q.id] && nextAnswers[q.id] !== "Not sure") nextAnswered.add(q.topic);
+        for (const f of nextFields) if (f.value.trim() && f.value.trim() !== TBC) nextAnswered.add(f.key as Topic);
+        const nextChecklist = checklistEdited ? checklist : syncChecklistWithFields(checklist, nextFields);
+        const nextOos = outOfScopeEdited
+          ? customOutOfScope
+          : buildOutOfScope(nextFields, visible?.flags ?? analysis.flags);
+        setSnapshots((prevSnaps) =>
+          appendBriefSnapshot(
+            prevSnaps,
+            createBriefSnapshot({
+              label: "Answers applied",
+              analysis,
+              fields: nextFields,
+              checklist: nextChecklist,
+              outOfScope: nextOos,
+              answeredTopics: [...nextAnswered],
+            }),
+          ),
+        );
+      }
       if (data.notice) setApplyNotice(data.notice);
     } catch (e) {
       setApplyError(e instanceof Error ? e.message : "Something went wrong.");
@@ -453,13 +534,30 @@ export default function Home() {
       mergedReply,
       replyTopics,
       tone,
+      snapshots,
     });
     setHistory(updated);
   }, [
     sessionId, base, analysis, hasScore, clarityPct, step, text, shownText, type,
     fields, baseFields, effectiveChecklist, checklistEdited, outOfScope, outOfScopeEdited,
-    questions, answers, typed, notes, dismissed, mergedReply, replyTopics, tone,
+    questions, answers, typed, notes, dismissed, mergedReply, replyTopics, tone, snapshots,
   ]);
+
+  function saveManualSnapshot(note?: string) {
+    if (!analysis) return;
+    const snap = createBriefSnapshot({
+      label: "Manual edit",
+      note,
+      analysis,
+      fields,
+      checklist: effectiveChecklist,
+      outOfScope,
+      answeredTopics,
+    });
+    setSnapshots((prevSnaps) => appendBriefSnapshot(prevSnaps, snap));
+    setSnapshotFeedback("Snapshot saved");
+    setTimeout(() => setSnapshotFeedback(""), 1800);
+  }
 
   async function createClientLink(includeContext: boolean) {
     if (!analysis || !openQuestions.length) return;
@@ -516,17 +614,25 @@ export default function Home() {
         open={historyOpen}
         items={history}
         activeId={sessionId}
+        snapshots={snapshots}
+        hasActiveBrief={Boolean(analysis)}
+        defaultTone={tone}
         onClose={() => setHistoryOpen(false)}
         onRestore={restoreDraft}
         onDelete={(id) => {
           const updated = deleteHistoryEntry(id);
           setHistory(updated);
-          if (id === sessionId) setSessionId(null);
+          if (id === sessionId) {
+            setSessionId(null);
+            setSnapshots([]);
+          }
         }}
         onClear={() => {
           setHistory(clearHistory());
           setSessionId(null);
+          setSnapshots([]);
         }}
+        onSaveSnapshot={saveManualSnapshot}
       />
 
       <Stepper step={step} unlocked={!!analysis} onGo={goToStep} />
@@ -732,9 +838,14 @@ export default function Home() {
         <div className="space-y-3">
           <div className="grid min-w-0 gap-3 lg:grid-cols-12 print:block">
             <section className="card flex min-w-0 flex-col lg:col-span-7 lg:h-[calc(100vh-170px)] lg:min-h-[380px] print:h-auto print:overflow-visible" aria-label="Draft brief">
-              <div className="mb-2.5 flex shrink-0 items-center justify-between gap-2">
+              <div className="mb-2.5 flex shrink-0 flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-extrabold">Your draft brief</h2>
-                <CopyButton label="Copy brief" getText={() => briefToText(analysis, fields, outOfScope)} />
+                <div className="flex flex-wrap items-center gap-2">
+                  <button type="button" onClick={() => saveManualSnapshot()} className="btn-ghost btn-sm print:hidden">
+                    {snapshotFeedback || "Save snapshot"}
+                  </button>
+                  <CopyButton label="Copy brief" getText={() => briefToText(analysis, fields, outOfScope)} />
+                </div>
               </div>
               <div className="min-h-0 flex-1 space-y-3 lg:overflow-y-auto lg:pr-1 print:overflow-visible">
                 <div className="grid gap-2 sm:grid-cols-2">
