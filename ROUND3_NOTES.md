@@ -1,0 +1,60 @@
+# BriefReady — Round 3 Implementation & Technical Notes
+
+**Repository:** `github.com/SVSLEGACY/BREIF-READ` (`main` branch)  
+**Live Deployment:** `https://breif-read.vercel.app/`  
+**Stack (Unchanged Core):** Next.js `14.2.15` (App Router), React `18.3.1`, TypeScript `5.5.3`, Tailwind CSS `3.4.6`, Zod `3.23.8`, Google Gemini `v1beta` REST API (`lottie-web` kept from Round 2 for the scanning overlay; zero new dependencies added in Round 3).
+
+---
+
+## 1. Completed Round 3 Improvements
+
+### Phase 1: Shareable Client Clarification Link (`#fragment` Zero-Server Flow)
+- **Zero-storage `#fragment` encoding (`lib/clarifyLink.ts`):** Encodes open questions (`v: 1`, `projectType`, optional `context` off by default, and High-priority-first `questions` up to 10) using built-in `CompressionStream("deflate-raw")` + URL-safe `base64url` after `#` (`c1.` compressed or `u1.` UTF-8 fallback), so no client questions ever reach server logs or any database.
+- **Length safety & validation:** Enforces a `2000`-character URL budget (`MAX_CLARIFY_URL_LEN`): automatically omits `context` first if exceeded, warns the builder if still over limit, and validates decoded payloads with Zod (`ClarifyPayloadSchema`), separating `empty`, `malformed`, and `unsupported_version` (`v !== 1`) errors cleanly.
+- **Client `/clarify` response route (`app/clarify/page.tsx`):** Pure client page making zero AI or server calls, featuring mobile-ready `44px` tap targets, High-first questions, suggested chips, free-text input, per-question **Skip/Unskip**, progress bar, Light/Dark theme, **Copy reply**, **Share via WhatsApp** (`wa.me`), and **Share via Email** (`mailto:`). All untrusted fragment strings render strictly through React JSX text nodes to prevent script injection.
+- **Builder link UI & rules-only reply merge (`components/AskClient.tsx`, `lib/rules.ts`, `lib/merge.ts`):** Added **Include short context** (off by default), **Create client link**, **Copy link**, and length warnings. Added `extractReplyFromText` in `lib/rules.ts` so strict numbered replies (e.g. `1. What style do you want?: Minimal`) are matched to topics with exact verbatim offsets even without Gemini.
+
+### Phase 2: Brief Revision History & Scope-Creep Diff
+- **Snapshot persistence (`lib/snapshots.ts`, `lib/history.ts`):** Captures timestamp, label (`Original request`, `Client reply merged`, `Answers applied`, `Manual edit`), optional user note, verified items (`topic`, `status`, `quote`/`answer`, `source`), fields, checklist, exclusions, clarity %, and risk level inside browser `localStorage` (`briefready.history.v1`, 10 drafts max), capped at `20` snapshots per draft while always preserving snapshot `[0]` (`Original request`). All storage reads/writes are wrapped in `try/catch` with `sanitizeSnapshots` defensive parsing.
+- **Automatic & manual snapshots (`app/page.tsx`):** Automatically snapshots initial analysis, every reply merge, and every typed-answer batch, plus **Save snapshot** controls (on Step 4 Draft and inside History with optional note).
+- **Timeline & scope-creep diff (`lib/diff.ts`, `components/HistoryPanel.tsx`):** Side panel on desktop / slide-over drawer on mobile with **Revisions & diff** and **Saved drafts** tabs, clarity delta timeline badges, selectable **From** / **To** snapshots (defaulting `Original` vs `Latest`), **Added**, **Changed** (`before -> after` with `quote` / `client reply` / `your answer` source), **Removed**, collapsed **Unchanged**, and **`Added after original request`** scope-growth badges.
+- **Verified client change summary (`formatChangeSummary`):** One-click **Copy change summary** in **Standard**, **WhatsApp**, and **Formal Email** tones built strictly from verified quotes and user answers.
+
+### Phase 3: UI/UX Polish Pass (All 7 Items)
+1. **Sticky status bar (`components/StickyStatusBar.tsx`, `lib/score.ts`):** Displays SVG circular clarity ring, icon + Risk badge, **Ready to send / Not ready yet** pill (`isReadyToSend`: true only when **zero High-priority checklist items are unsettled AND weighted clarity >= 70%**), `"Saved in this browser"` label, and desktop wide-screen view switcher.
+2. **Multi-stage progress & retry (`components/LoadingAnimation.tsx`, `app/page.tsx`):** Shows `Reading` → `Verifying quotes` → `Building questions` stages during extraction/analysis (supporting up to 60s multimodal extraction) plus an inline **Retry** action on error banners with `aria-live="polite"` / `role="alert"`.
+3. **Click-a-highlight keyboard popover (`components/HighlightedText.tsx`, `app/page.tsx`):** Clicking or pressing `Enter`/`Space` on an `unclear` highlight explains why it is vague and offers 2–4 one-tap clarifications that settle the item, update fields & clarity immediately, and close cleanly on `Esc` while restoring focus back to the exact `<mark>`.
+4. **Autosave, keyboard shortcuts, Undo/Redo & toasts (`app/page.tsx`, `components/CopyButton.tsx`):** `"Saved in this browser"` status, `Ctrl+Enter` (`Cmd+Enter`) to analyse from `#request`, `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y` (plus **Undo / Redo** buttons) for Step 4 brief edits, and non-blocking copy/action toasts.
+5. **Phone layout (`360x640` & `390x844`):** Fixed mobile bottom action bar (`Back` / `Copy` / `Next`) on `< sm`, `44px` minimum tap targets on buttons/chips/stepper controls, full-width stacked chips on phones, and zero horizontal overflow down to `360x640`.
+6. **Accessibility & first-run guide (`components/StatusIcon.tsx`, `app/globals.css`, `app/page.tsx`):** Added inline SVG status icons paired with every status label (`Confirmed`, `Unclear`, `Missing`, `Conflict`, `Ready to send`, `Scope risk`), WCAG-safe contrast across soft light (`#fafafb` / `zinc-700`) and dark (`zinc-900` / `zinc-300`) modes, visible focus outlines, `aria-live` announcements, and a dismissible **Quick guide (first run)** banner persisted via `localStorage`.
+7. **Three-pane wide workspace (`app/page.tsx`):** Added a toggleable **3-pane view** (`1. Original request` | `2. Review & clarify` | `3. Live draft`) on `xl:` wide screens while keeping the 4-step Stepper workflow on phones and default step-by-step screens.
+
+---
+
+## 2. Core Guarantees & Round 2 Bug Fixes Included
+- **Zero-hallucination guarantee preserved:** AI still never writes brief prose or invents requirements; every `Confirmed`/`Unclear` item and diff entry traces back to verbatim substring matching (`lib/verifyQuotes.ts`) or explicit user answers (`To be confirmed` otherwise).
+- **Round 2 fixes carried in:**
+  - Fixed invalid Tailwind opacity class `/92` → `/95` on `LoadingAnimation.tsx` backdrop and added `prefers-reduced-motion` support.
+  - Restored `FlagsPanel` empty-state rendering (`No conflicts left.`) after all conflicts are dismissed.
+  - Added `readJson()` helper in `app/page.tsx` so non-JSON server/gateway responses (e.g. `413` / `504`) show clear errors instead of `SyntaxError`.
+  - Synced unedited Step 4 deliverables checklist lines (`syncChecklistWithFields`) with Step 3 clarifications, fixed drag-and-drop flicker, added instant `.txt`/`.md` loading, and aligned `tests/e2e/e2e.py` selectors with read-only question paragraphs and Windows clipboard CRLF normalization.
+
+---
+
+## 3. Testing Summary (Verified Locally)
+- **TypeScript typecheck (`npx.cmd tsc --noEmit`):** Exit code `0` (zero errors).
+- **Next.js production build & lint (`npm.cmd run build`):** Compiled cleanly (`/` `103 kB`, `/clarify` `2.57 kB`, all 4 API routes built, `0` warnings/errors).
+- **Unit & integration suite (`npm.cmd test` — `tests/run.ts`):** **40 / 40 passed**, covering quote verification, Hinglish/Devanagari rules, fallback paths, `clarifyLink` round trip / compression / version errors / XSS safety, numbered reply rules merge, 20-snapshot capping, corrupt storage resilience, diff logic, 3-tone summaries, and `isReadyToSend`.
+- **Browser E2E suite (`tests/e2e/e2e.py` against `tests/e2e/mock_gemini.py`):** **128 / 128 passed, 0 failed**, covering desktop (`1280x900`, `1440x900`), mobile (`390x844` and `360x640`), dark/light modes, print layout, `/clarify` full merge loop & XSS safety, revision timeline & scope-creep diff copy, walkthrough persistence, `Ctrl+Enter`, highlight popover `Esc` focus restoration & settlement, Undo/Redo, 3-pane workspace, API validation limits, and zero console/page errors.
+
+---
+
+## 4. Plan Changes & Notes
+- **No new npm runtime dependencies added:** Built `#fragment` compression using Web/Node standard `CompressionStream("deflate-raw")` with a clean UTF-8 base64url fallback (`u1.`).
+- **3-pane workspace as an `xl:` mode toggle instead of replacing Steps 1–4 by default:** Keeps the familiar 4-step guided flow intact on laptops (`1280px`) and all phones while offering a single-click **3-pane view** on wide screens.
+- **Local Python `.venv` for Playwright E2E:** Installed Python `playwright` inside a gitignored `.venv` driving installed Microsoft Edge (`channel="msedge"`) so all 128 browser assertions run cleanly on Windows without adding packages to `package.json`.
+
+---
+
+## 5. Team Member Contributions
+- **Soham (Solo Developer):** Architecture, prompt & quote-verification design, Next.js frontend & API routes, Round 2 multimodal OCR/history/theming improvements, Round 3 Phases 1–3 implementation (`/clarify` link flow, revision snapshots & scope-creep diff, UI/UX & accessibility polish), automated unit & Playwright E2E test suites, and deployment setup.
