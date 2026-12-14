@@ -10,13 +10,15 @@ export default function LoadingAnimation({ title, subtitle }: { title: string; s
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
+    const reduced = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const anim = lottie.loadAnimation({
       container: el,
       renderer: "svg",
-      loop: true,
-      autoplay: true,
+      loop: !reduced,
+      autoplay: !reduced,
       animationData,
     });
+    if (reduced) anim.goToAndStop(15, true);
     return () => {
       anim.destroy();
     };
@@ -26,7 +28,7 @@ export default function LoadingAnimation({ title, subtitle }: { title: string; s
     <div
       role="status"
       aria-live="polite"
-      className="absolute inset-0 z-10 flex flex-col items-center justify-center rounded-lg border border-zinc-300 bg-[#fafafb]/92 px-4 text-center backdrop-blur-[2px] dark:border-zinc-700 dark:bg-zinc-900/92"
+      className="absolute inset-0 z-10 flex flex-col items-center justify-center rounded-lg border border-zinc-300 bg-[#fafafb]/95 px-4 text-center backdrop-blur-[2px] dark:border-zinc-700 dark:bg-zinc-900/95"
     >
       <div
         ref={containerRef}
