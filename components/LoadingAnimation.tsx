@@ -3,8 +3,18 @@ import { useEffect, useRef } from "react";
 import lottie from "lottie-web";
 import animationData from "@/lib/loading-animation.json";
 
-/** Animated Lottie scanning indicator shown while Gemini extracts files or analyses a request. */
-export default function LoadingAnimation({ title, subtitle }: { title: string; subtitle: string }) {
+const STAGES = ["Reading", "Verifying quotes", "Building questions"] as const;
+
+/** Animated Lottie scanning indicator with multi-stage progress shown during Gemini extraction or analysis. */
+export default function LoadingAnimation({
+  title,
+  subtitle,
+  stageIndex = 0,
+}: {
+  title: string;
+  subtitle: string;
+  stageIndex?: number;
+}) {
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -37,6 +47,26 @@ export default function LoadingAnimation({ title, subtitle }: { title: string; s
       />
       <p className="mt-1 text-sm font-extrabold">{title}</p>
       <p className="muted mt-0.5 max-w-md text-xs">{subtitle}</p>
+      <ol className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5 text-[11px]" aria-label="Progress steps">
+        {STAGES.map((label, idx) => {
+          const active = idx === stageIndex;
+          const done = idx < stageIndex;
+          return (
+            <li
+              key={label}
+              className={`rounded-full border px-2.5 py-0.5 font-bold ${
+                active
+                  ? "border-black bg-black text-white dark:border-white dark:bg-white dark:text-black"
+                  : done
+                  ? "border-green-600 bg-green-100 text-green-800 dark:border-green-500 dark:bg-green-950 dark:text-green-300"
+                  : "border-zinc-300 text-zinc-500 dark:border-zinc-700 dark:text-zinc-400"
+              }`}
+            >
+              {done ? `✓ ${label}` : label}
+            </li>
+          );
+        })}
+      </ol>
     </div>
   );
 }

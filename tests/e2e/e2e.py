@@ -85,7 +85,7 @@ with sync_playwright() as p:
     pg.click("text=Next: clarify")
     check("moves to step 3 (Clarify)", "Clarify" in pg.inner_text("nav[aria-label=Steps] button[aria-current=step]"))
     check("questions tagged Missing / Unclear with High first", pg.locator("li[data-label=missing]").count() >= 3 and pg.locator("li[data-label=unclear]").count() >= 2 and pg.locator("li[data-label]").first.inner_text().split("\n")[0].strip() == "High")
-    before = pg.inner_text("text=Clarity:") if pg.locator("text=Clarity:").count() else ""
+    before = pg.locator("text=Clarity:").first.inner_text() if pg.locator("text=Clarity:").count() else ""
     chip = pg.locator("[role=group] button:text-is('Clean and minimal')").first
     chip.click()
     check("chip pressed and question marked Answered", chip.get_attribute("aria-pressed") == "true" and pg.locator("li[data-label] >> text=Answered").count() >= 1)
@@ -312,6 +312,62 @@ with sync_playwright() as p:
     change_clip = pg.evaluate("navigator.clipboard.readText()")
     check("copy change summary outputs verified quote summary", "20 January" in change_clip and "added after original request" in change_clip, change_clip[:200])
     pg.click("[role=dialog] button:has-text('Close')")
+
+    # ---------- Phase 3: UX polish, popover, undo/redo, sticky bar, walkthrough, 360px phone, 3-pane
+    pg.set_viewport_size({"width": 1440, "height": 900})
+    pg.goto(BASE)
+    check("walkthrough banner appears on first run", pg.locator("text=Quick guide (first run):").is_visible())
+    pg.click("button:has-text('Got it')")
+    pg.reload()
+    check("walkthrough dismissal remembered across reload", pg.locator("text=Quick guide (first run):").count() == 0)
+
+    pg.fill("#request", bakery)
+    pg.press("#request", "Control+Enter")
+    pg.wait_for_selector("[aria-label=Summary]", timeout=20000)
+    check("Ctrl+Enter analyses request + sticky status bar shown", pg.locator("[aria-label='Brief status bar']").is_visible() and "Saved in this browser" in pg.inner_text("[aria-label='Brief status bar']"))
+
+    # Click-a-highlight keyboard popover (Enter -> Esc restores focus -> one-tap settle)
+    vague_mark = pg.locator("section[aria-label='Original request'] mark.mark-unclear").first
+    vague_mark.focus()
+    pg.keyboard.press("Enter")
+    pg.wait_for_selector("[role=dialog][aria-label='Clarify vague wording']")
+    pg.keyboard.press("Escape")
+    check("Esc closes highlight popover and restores focus to mark", pg.locator("[role=dialog][aria-label='Clarify vague wording']").count() == 0 and pg.evaluate("document.activeElement?.tagName === 'MARK'"))
+    vague_mark.click()
+    pg.wait_for_selector("[role=dialog][aria-label='Clarify vague wording']")
+    pg.locator("[role=dialog][aria-label='Clarify vague wording'] button").nth(1).click()
+    check("one-tap popover settles unclear highlight", pg.locator("[role=dialog][aria-label='Clarify vague wording']").count() == 0 and pg.locator("[aria-live=polite]:has-text('Settled')").count() >= 1)
+
+    # Undo/Redo on Step 4
+    go(pg, 4)
+    orig_pages = pg.input_value("#f-pages")
+    pg.fill("#f-pages", "Edited via test")
+    pg.click("section[aria-label='Draft brief'] button:has-text('Undo')")
+    check("Undo reverts brief field edit", pg.input_value("#f-pages") == orig_pages)
+    pg.click("section[aria-label='Draft brief'] button:has-text('Redo')")
+    check("Redo restores brief field edit", pg.input_value("#f-pages") == "Edited via test")
+
+    # 3-pane wide workspace toggle
+    pg.click("button:has-text('3-pane view')")
+    pg.wait_for_selector("section[aria-label='Three-pane workspace']")
+    check("3-pane workspace shows Original, Review/Clarify, and Live Draft", pg.locator("text=1. Original request").is_visible() and pg.locator("text=2. Review & clarify").is_visible() and pg.locator("text=3. Live draft").is_visible())
+    pg.click("button:has-text('4-step view')")
+
+    # Small phone 360x640 check (sticky bottom bar, 44px tap targets, full-width chips, zero overflow)
+    sm_ctx = b.new_context(viewport={"width": 360, "height": 640}, is_mobile=True, has_touch=True)
+    sm = sm_ctx.new_page(); sm_err = []
+    sm.on("console", lambda x: sm_err.append(x.text) if x.type == "error" else None)
+    sm.goto(BASE)
+    if sm.locator("button:has-text('Got it')").count(): sm.click("button:has-text('Got it')")
+    analyse(sm, bakery)
+    check("360x640 sticky mobile nav bar visible with >=44px tap targets", sm.locator("[aria-label='Mobile navigation bar']").is_visible() and sm.locator("[aria-label='Mobile navigation bar'] button").first.bounding_box()["height"] >= 44)
+    sm.click("[aria-label='Mobile navigation bar'] button:has-text('Next')")
+    sm.wait_for_selector("li[data-label]")
+    chip_box = sm.locator("li[data-label] [role=group] button").first.bounding_box()
+    check("360x640 chips stacked full width >=44px tall and no overflow", chip_box["height"] >= 44 and chip_box["width"] >= 260 and no_overflow(sm), chip_box)
+    sm.click("[aria-label='Mobile navigation bar'] button:has-text('Next')")
+    check("360x640 draft step has no overflow and zero console errors", no_overflow(sm) and not sm_err, sm_err)
+    sm_ctx.close()
 
     # ---------- phone
     mctx = b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)

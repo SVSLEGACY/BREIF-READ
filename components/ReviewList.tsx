@@ -1,12 +1,14 @@
 "use client";
+import StatusIcon from "./StatusIcon";
 import type { Item } from "@/lib/types";
 
 function Row({ i, active, onSelect }: { i: Item; active: boolean; onSelect: (id: string) => void }) {
   const title = i.label === "confirmed" ? "Confirmed" : i.label === "unclear" ? "Unclear" : "Missing";
+  const kind = i.label === "confirmed" ? "ok" : i.label === "unclear" ? "warn" : "bad";
   return (
     <li>
-      <button type="button" onClick={() => onSelect(i.id)} className={`row ${active ? "row-active" : ""} ${i.resolved ? "opacity-60" : ""}`}>
-        <span className={`tag mr-2 tag-${i.label}`}>{title}</span>
+      <button type="button" onClick={() => onSelect(i.id)} className={`row min-h-[44px] sm:min-h-0 ${active ? "row-active" : ""} ${i.resolved ? "opacity-60" : ""}`}>
+        <span className={`tag mr-2 tag-${i.label}`}><StatusIcon kind={kind} />{title}</span>
         {i.origin === "reply" && <span className="tag tag-plain mr-2">Client reply</span>}
         {i.resolved && <span className="tag tag-plain mr-2">Answered</span>}
         <span className={i.resolved ? "line-through" : ""}>{i.text}</span>

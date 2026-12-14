@@ -7,6 +7,8 @@ import BeforeAfter from "@/components/BeforeAfter";
 import ExportPanel from "@/components/ExportPanel";
 import HistoryPanel from "@/components/HistoryPanel";
 import LoadingAnimation from "@/components/LoadingAnimation";
+import StatusIcon from "@/components/StatusIcon";
+import StickyStatusBar from "@/components/StickyStatusBar";
 import Stepper, { type Step } from "@/components/Stepper";
 import ThemeToggle from "@/components/ThemeToggle";
 import FlagsPanel from "@/components/FlagsPanel";
@@ -22,9 +24,19 @@ import { appendBriefSnapshot, createBriefSnapshot, type BriefSnapshot } from "@/
 import { briefToMarkdown, questionsAsChat, questionsAsEmail, scopeSummary } from "@/lib/exports";
 import type { AnswerResult } from "@/lib/answers";
 import { SAMPLES } from "@/lib/samples";
-import { computeClarityPct, computeRisk, computeScore } from "@/lib/score";
-import { TYPE_LABEL } from "@/lib/topics";
-import type { Analysis, ProjectType, Question, Topic } from "@/lib/types";
+import { computeClarityPct, computeRisk, computeScore, isReadyToSend } from "@/lib/score";
+import { TOPIC_INFO, TYPE_LABEL } from "@/lib/topics";
+import type { Analysis, Item, ProjectType, Question, Topic } from "@/lib/types";
+
+const WALKTHROUGH_KEY = "briefready.walkthrough.dismissed.v1";
+
+interface BriefEditState {
+  fields: BriefField[];
+  checklist: string;
+  checklistEdited: boolean;
+  customOutOfScope: string;
+  outOfScopeEdited: boolean;
+}
 
 
 async function readJson<T>(res: Response): Promise<T & { error?: string }> {
@@ -60,6 +72,15 @@ export default function Home() {
   const [snapshots, setSnapshots] = useState<BriefSnapshot[]>([]);
   const [snapshotFeedback, setSnapshotFeedback] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [progressStage, setProgressStage] = useState(0);
+  const [failedAction, setFailedAction] = useState<"analyse" | "extract" | null>(null);
+  const lastUploadRef = useRef<File | null>(null);
+  const [undoStack, setUndoStack] = useState<BriefEditState[]>([]);
+  const [redoStack, setRedoStack] = useState<BriefEditState[]>([]);
+  const [toast, setToast] = useState("");
+  const [walkthroughOpen, setWalkthroughOpen] = useState(false);
+  const [threePane, setThreePane] = useState(false);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [typed, setTyped] = useState<Record<string, string>>({});
@@ -79,9 +100,83 @@ export default function Home() {
   const [mergeError, setMergeError] = useState("");
   const [clientLink, setClientLink] = useState<EncodeClarifyResult | null>(null);
 
+  function showToast(msg: string) {
+    setToast(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(""), 2200);
+  }
+
+  function pushUndoSnapshot() {
+    setUndoStack((prev) => [
+      ...prev.slice(-39),
+      {
+        fields: fields.map((f) => ({ ...f })),
+        checklist,
+        checklistEdited,
+        customOutOfScope,
+        outOfScopeEdited,
+      },
+    ]);
+    setRedoStack([]);
+  }
+
+  function undoBrief() {
+    if (!undoStack.length) return;
+    const prev = undoStack[undoStack.length - 1];
+    setRedoStack((r) => [
+      ...r,
+      {
+        fields: fields.map((f) => ({ ...f })),
+        checklist,
+        checklistEdited,
+        customOutOfScope,
+        outOfScopeEdited,
+      },
+    ]);
+    setUndoStack((u) => u.slice(0, -1));
+    setFields(prev.fields);
+    setChecklist(prev.checklist);
+    setChecklistEdited(prev.checklistEdited);
+    setCustomOutOfScope(prev.customOutOfScope);
+    setOutOfScopeEdited(prev.outOfScopeEdited);
+    showToast("Undid brief edit");
+  }
+
+  function redoBrief() {
+    if (!redoStack.length) return;
+    const next = redoStack[redoStack.length - 1];
+    setUndoStack((u) => [
+      ...u,
+      {
+        fields: fields.map((f) => ({ ...f })),
+        checklist,
+        checklistEdited,
+        customOutOfScope,
+        outOfScopeEdited,
+      },
+    ]);
+    setRedoStack((r) => r.slice(0, -1));
+    setFields(next.fields);
+    setChecklist(next.checklist);
+    setChecklistEdited(next.checklistEdited);
+    setCustomOutOfScope(next.customOutOfScope);
+    setOutOfScopeEdited(next.outOfScopeEdited);
+    showToast("Redid brief edit");
+  }
+
+  function dismissWalkthrough() {
+    setWalkthroughOpen(false);
+    try {
+      window.localStorage.setItem(WALKTHROUGH_KEY, "1");
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
   function loadSample() {
     setText(SAMPLES[sampleIdx % SAMPLES.length].text);
     setError("");
+    setFailedAction(null);
     setExtractNotice("");
     setSampleIdx(sampleIdx + 1);
   }
@@ -90,6 +185,8 @@ export default function Home() {
     setChecklistEdited(false);
     setOutOfScopeEdited(false);
     setCustomOutOfScope("");
+    setUndoStack([]);
+    setRedoStack([]);
     setAnswers({});
     setTyped({});
     setNotes({});
@@ -110,9 +207,11 @@ export default function Home() {
     setSessionId(null);
     setSnapshots([]);
     setSnapshotFeedback("");
+    setThreePane(false);
     setText("");
     setType("auto");
     setError("");
+    setFailedAction(null);
     setExtractNotice("");
     setBase(null);
     setAnalysis(null);
@@ -154,7 +253,9 @@ export default function Home() {
   }
 
   async function extractFromFile(rawFile: File) {
+    lastUploadRef.current = rawFile;
     setError("");
+    setFailedAction(null);
     setExtractNotice("");
     if (rawFile.type === "text/plain" || /\.(txt|md)$/i.test(rawFile.name)) {
       try {
@@ -165,11 +266,14 @@ export default function Home() {
           `Loaded ${rawFile.name}${rawText.length > 4000 ? " — trimmed to 4,000 characters" : ""}. Review below, then click Analyse request.`,
         );
       } catch (e) {
+        setFailedAction("extract");
         setError(e instanceof Error ? e.message : "Could not read that file.");
       }
       return;
     }
+    setProgressStage(0);
     setExtracting(true);
+    const t1 = setTimeout(() => setProgressStage(1), 900);
     try {
       const file = await prepareUploadFile(rawFile);
       if (file.size > 4 * 1024 * 1024) {
@@ -185,8 +289,10 @@ export default function Home() {
       if (data.truncated) noteBits.push("trimmed to 4,000 characters");
       setExtractNotice(`Extracted from ${noteBits.join(" — ")}. Review below, then click Analyse request.`);
     } catch (e) {
+      setFailedAction("extract");
       setError(e instanceof Error ? e.message : "Could not read that file.");
     } finally {
+      clearTimeout(t1);
       setExtracting(false);
     }
   }
@@ -243,8 +349,12 @@ export default function Home() {
 
   async function run() {
     setError("");
+    setFailedAction(null);
     setExtractNotice("");
+    setProgressStage(0);
     setLoading(true);
+    const t1 = setTimeout(() => setProgressStage(1), 650);
+    const t2 = setTimeout(() => setProgressStage(2), 1400);
     try {
       const res = await fetch("/api/analyse", {
         method: "POST",
@@ -277,8 +387,11 @@ export default function Home() {
       setStep(2);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (e) {
+      setFailedAction("analyse");
       setError(e instanceof Error ? e.message : "Something went wrong.");
     } finally {
+      clearTimeout(t1);
+      clearTimeout(t2);
       setLoading(false);
     }
   }
@@ -467,6 +580,25 @@ export default function Home() {
     document.getElementById(`mark-${id}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
   }
 
+  function clarifyHighlight(item: Item, choice: string) {
+    if (!analysis) return;
+    pushUndoSnapshot();
+    const updatedItems = analysis.items.map((it) => (it.id === item.id ? { ...it, resolved: true } : it));
+    setAnalysis({ ...analysis, items: updatedItems });
+    const nextAnswers = { ...answers };
+    for (const q of questions) {
+      if (q.itemId === item.id || (item.topic !== "other" && q.topic === item.topic && !nextAnswers[q.id])) {
+        nextAnswers[q.id] = choice;
+      }
+    }
+    setAnswers(nextAnswers);
+    if (item.topic !== "other") {
+      setFields((fs) => fs.map((f) => (f.key === item.topic ? { ...f, value: choice, note: NOTE_PICKED } : f)));
+    }
+    setClientLink(null);
+    showToast(`Settled ${TOPIC_INFO[item.topic].label}`);
+  }
+
   const answeredTopics = useMemo(() => {
     const t = new Set<Topic>();
     for (const q of questions) if (q.topic && answers[q.id] && answers[q.id] !== "Not sure") t.add(q.topic);
@@ -490,6 +622,10 @@ export default function Home() {
     () => (visible ? computeRisk(visible, answeredTopics, fields) : null),
     [visible, answeredTopics, fields],
   );
+  const readyToSend = useMemo(
+    () => (visible ? isReadyToSend(visible.items, visible.projectType, answeredTopics, fields) : false),
+    [visible, answeredTopics, fields],
+  );
   const openQuestions = questions.filter((q) => !answers[q.id] || answers[q.id] === "Not sure");
   const effectiveChecklist = useMemo(
     () => (checklistEdited ? checklist : syncChecklistWithFields(checklist, fields)),
@@ -504,6 +640,20 @@ export default function Home() {
 
   useEffect(() => {
     setHistory(loadHistory());
+    try {
+      if (!window.localStorage.getItem(WALKTHROUGH_KEY)) setWalkthroughOpen(true);
+    } catch {
+      // Ignore storage errors
+    }
+    const onToast = (e: Event) => {
+      const msg = (e as CustomEvent<string>).detail;
+      if (msg) showToast(msg);
+    };
+    window.addEventListener("briefready:toast", onToast);
+    return () => {
+      window.removeEventListener("briefready:toast", onToast);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
   }, []);
 
   useEffect(() => {
@@ -556,6 +706,7 @@ export default function Home() {
     });
     setSnapshots((prevSnaps) => appendBriefSnapshot(prevSnaps, snap));
     setSnapshotFeedback("Snapshot saved");
+    showToast("Snapshot saved in browser");
     setTimeout(() => setSnapshotFeedback(""), 1800);
   }
 
@@ -595,7 +746,16 @@ export default function Home() {
   );
 
   return (
-    <main className="mx-auto max-w-7xl px-4 py-3 sm:px-6">
+    <main className={`mx-auto max-w-7xl px-4 py-3 sm:px-6 ${analysis ? "pb-20 sm:pb-3" : ""}`}>
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-16 right-4 z-50 rounded-lg border border-black bg-black px-3 py-2 text-xs font-bold text-white shadow-lg dark:border-white dark:bg-white dark:text-black sm:bottom-4 print:hidden"
+        >
+          {toast}
+        </div>
+      )}
       <header className="mb-2.5 flex items-center justify-between gap-3">
         <div className="flex flex-wrap items-baseline gap-x-3">
           <h1 className="text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl">BriefReady</h1>
@@ -635,10 +795,36 @@ export default function Home() {
         onSaveSnapshot={saveManualSnapshot}
       />
 
-      <Stepper step={step} unlocked={!!analysis} onGo={goToStep} />
+      {!(threePane && analysis) && <Stepper step={step} unlocked={!!analysis} onGo={goToStep} />}
 
-      {step === 1 && (
+      {analysis && risk && (
+        <StickyStatusBar
+          clarityPct={clarityPct}
+          riskLevel={risk.level}
+          readyToSend={readyToSend}
+          savedLabel={sessionId ? "Saved in this browser" : "Local browser draft"}
+          threePane={threePane}
+          onToggleThreePane={() => setThreePane((v) => !v)}
+        />
+      )}
+
+      {!(threePane && analysis) && step === 1 && (
         <section className="card" aria-label="Paste a request">
+          {walkthroughOpen && (
+            <div
+              role="region"
+              aria-label="Quick start guide"
+              className="mb-3 flex flex-wrap items-start justify-between gap-2 rounded-lg border border-zinc-300 bg-[#f6f6f7] p-2.5 text-xs dark:border-zinc-700 dark:bg-zinc-950"
+            >
+              <div>
+                <p className="font-extrabold">Quick guide (first run):</p>
+                <p className="muted mt-0.5">
+                  1. Paste text or drop a screenshot/PDF &rarr; 2. Tap yellow highlights to clarify vague words &rarr; 3. Share a client link or merge replies &rarr; 4. Copy a scope-safe brief.
+                </p>
+              </div>
+              <button type="button" onClick={dismissWalkthrough} className="btn-ghost btn-sm">Got it</button>
+            </div>
+          )}
           <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
             <label htmlFor="request" className="text-sm font-bold">Paste the client&rsquo;s request</label>
             <div className="flex items-center gap-2">
@@ -680,7 +866,16 @@ export default function Home() {
               value={text}
               onChange={(e) => {
                 setText(e.target.value);
-                if (error) setError("");
+                if (error) {
+                  setError("");
+                  setFailedAction(null);
+                }
+              }}
+              onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && text.trim().length >= 5 && !loading && !extracting) {
+                  e.preventDefault();
+                  void run();
+                }
               }}
               readOnly={loading || extracting}
               rows={11}
@@ -690,11 +885,12 @@ export default function Home() {
             />
             {(extracting || loading) && (
               <LoadingAnimation
+                stageIndex={progressStage}
                 title={extracting ? "Reading uploaded file..." : "Analysing request with Gemini..."}
                 subtitle={
                   extracting
-                    ? "Extracting text from your screenshot, PDF, or audio note."
-                    : "Checking confirmed details, vague wording, conflicts, and clarity score. This usually takes a few seconds."
+                    ? "Extracting text from your screenshot, PDF, or audio note (up to 60s for large PDFs)."
+                    : "Checking confirmed details, vague wording, conflicts, and clarity score."
                 }
               />
             )}
@@ -714,8 +910,25 @@ export default function Home() {
               </button>
             </div>
           </div>
-          {extractNotice && <p className="notice mt-2 bg-green-50 text-xs text-green-800 dark:bg-green-950 dark:text-green-300">{extractNotice}</p>}
-          {error && <p role="alert" className="notice mt-2 bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300">{error}</p>}
+          <p className="muted mt-1.5 hidden text-[11px] sm:block">Tip: Press Ctrl+Enter to analyse quickly.</p>
+          {extractNotice && <p role="status" aria-live="polite" className="notice mt-2 bg-green-50 text-xs text-green-800 dark:bg-green-950 dark:text-green-300">{extractNotice}</p>}
+          {error && (
+            <div role="alert" className="notice mt-2 flex flex-wrap items-center justify-between gap-2 bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300">
+              <span>{error}</span>
+              {failedAction && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (failedAction === "extract" && lastUploadRef.current) void extractFromFile(lastUploadRef.current);
+                    else void run();
+                  }}
+                  className="btn-ghost btn-sm !border-red-700 !text-red-700 dark:!border-red-400 dark:!text-red-300"
+                >
+                  Retry
+                </button>
+              )}
+            </div>
+          )}
           {analysis && (
             <p className="muted mt-2.5 text-xs">You already have results. <button type="button" onClick={() => setStep(2)} className="font-bold underline">Go back to the review</button></p>
           )}
@@ -728,7 +941,7 @@ export default function Home() {
         </section>
       )}
 
-      {step === 2 && analysis && visible && score && risk && (
+      {!(threePane && analysis) && step === 2 && analysis && visible && score && risk && (
         <div className="space-y-3">
           {analysis.notice && <p className="notice bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-200">{analysis.notice}</p>}
           {analysis.dropped > 0 && (
@@ -741,10 +954,14 @@ export default function Home() {
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="mr-1 text-sm font-extrabold sm:text-base">Here&rsquo;s what needs fixing</h2>
               <span className="tag tag-plain !px-2 !py-0.5 !text-xs">{TYPE_LABEL[analysis.projectType]}</span>
-              <span className="tag tag-plain !px-2 !py-0.5 !text-xs">
-                Clarity: {clarityPct}% &ndash; {score.ready ? "Ready to start" : "Not ready yet"}
+              <span className={`tag ${readyToSend ? "tag-confirmed" : "tag-unclear"} !px-2 !py-0.5 !text-xs`}>
+                <StatusIcon kind={readyToSend ? "ok" : "warn"} />
+                Clarity: {clarityPct}% &ndash; {readyToSend ? "Ready to send" : "Not ready yet"}
               </span>
-              <span className="tag tag-plain !px-2 !py-0.5 !text-xs">Scope risk: {risk.level}</span>
+              <span className={`tag ${risk.level === "Low" ? "tag-confirmed" : risk.level === "Medium" ? "tag-unclear" : "tag-missing"} !px-2 !py-0.5 !text-xs`}>
+                <StatusIcon kind={risk.level === "Low" ? "ok" : risk.level === "Medium" ? "warn" : "bad"} />
+                Scope risk: {risk.level}
+              </span>
               {visible.flags.length > 0 && (
                 <button type="button" onClick={() => setShowFlags(!showFlags)} className="ml-auto text-xs font-bold underline" aria-expanded={showFlags}>
                   {showFlags ? "Hide conflicts" : `Show conflicts (${visible.flags.length})`}
@@ -753,12 +970,12 @@ export default function Home() {
             </div>
             <p className="muted mt-1 text-xs" aria-label="Scope risk reason">{risk.reason}</p>
             <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
-              <span className="tag tag-unclear">{counts.unclear} unclear</span>
-              <span className="tag tag-missing">{counts.missing} missing</span>
-              <span className="tag tag-confirmed">{counts.confirmed} already clear</span>
+              <span className="tag tag-unclear"><StatusIcon kind="warn" />{counts.unclear} unclear</span>
+              <span className="tag tag-missing"><StatusIcon kind="bad" />{counts.missing} missing</span>
+              <span className="tag tag-confirmed"><StatusIcon kind="ok" />{counts.confirmed} already clear</span>
               <span className="muted sm:ml-auto">
                 <span className="font-bold text-green-700 dark:text-green-400">Green</span> = clearly stated.{" "}
-                <span className="font-bold text-yellow-600 dark:text-yellow-400">Yellow</span> = vague. Tap a highlight to see why.
+                <span className="font-bold text-yellow-600 dark:text-yellow-400">Yellow</span> = vague. Tap a highlight to clarify.
               </span>
             </div>
             {showFlags && <div className="mt-2.5"><FlagsPanel flags={visible.flags} onDismiss={(id) => setDismissed([...dismissed, id])} /></div>}
@@ -768,7 +985,7 @@ export default function Home() {
             <section className="card flex min-w-0 flex-col lg:col-span-5 lg:h-[calc(100vh-270px)] lg:min-h-[300px]" aria-label="Original request">
               <h2 className="mb-2 shrink-0 text-sm font-extrabold">Original request</h2>
               <div className="min-h-0 flex-1 lg:overflow-y-auto lg:pr-1">
-                <HighlightedText text={shownText} items={analysis.items.filter((i) => i.origin !== "reply")} activeId={activeId} onSelect={select} />
+                <HighlightedText text={shownText} items={analysis.items.filter((i) => i.origin !== "reply")} activeId={activeId} onSelect={select} onClarify={clarifyHighlight} />
               </div>
             </section>
             <section className="card flex min-w-0 flex-col lg:col-span-7 lg:h-[calc(100vh-270px)] lg:min-h-[300px]" aria-label="Problems found">
@@ -783,7 +1000,7 @@ export default function Home() {
         </div>
       )}
 
-      {step === 3 && analysis && (
+      {!(threePane && analysis) && step === 3 && analysis && (
         <div className="space-y-3">
           <div className="grid min-w-0 gap-3 lg:grid-cols-12">
             <section className="card flex min-w-0 flex-col lg:col-span-8 lg:h-[calc(100vh-170px)] lg:min-h-[380px]" aria-label="Still to decide">
@@ -834,13 +1051,31 @@ export default function Home() {
         </div>
       )}
 
-      {step === 4 && analysis && (
-        <div className="space-y-3">
+      {!(threePane && analysis) && step === 4 && analysis && (
+        <div
+          className="space-y-3"
+          onKeyDown={(e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+              if (e.shiftKey && redoStack.length) {
+                e.preventDefault();
+                redoBrief();
+              } else if (!e.shiftKey && undoStack.length) {
+                e.preventDefault();
+                undoBrief();
+              }
+            } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y" && redoStack.length) {
+              e.preventDefault();
+              redoBrief();
+            }
+          }}
+        >
           <div className="grid min-w-0 gap-3 lg:grid-cols-12 print:block">
             <section className="card flex min-w-0 flex-col lg:col-span-7 lg:h-[calc(100vh-170px)] lg:min-h-[380px] print:h-auto print:overflow-visible" aria-label="Draft brief">
               <div className="mb-2.5 flex shrink-0 flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-extrabold">Your draft brief</h2>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button type="button" onClick={undoBrief} disabled={!undoStack.length} className="btn-ghost btn-sm print:hidden" title="Undo (Ctrl+Z)">Undo</button>
+                  <button type="button" onClick={redoBrief} disabled={!redoStack.length} className="btn-ghost btn-sm print:hidden" title="Redo (Ctrl+Shift+Z)">Redo</button>
                   <button type="button" onClick={() => saveManualSnapshot()} className="btn-ghost btn-sm print:hidden">
                     {snapshotFeedback || "Save snapshot"}
                   </button>
@@ -855,7 +1090,10 @@ export default function Home() {
                       <AutoTextarea
                         id={`f-${f.key}`}
                         value={f.value}
-                        onChange={(e) => setFields(fields.map((x, j) => (j === idx ? { ...x, value: e.target.value } : x)))}
+                        onChange={(e) => {
+                          pushUndoSnapshot();
+                          setFields(fields.map((x, j) => (j === idx ? { ...x, value: e.target.value } : x)));
+                        }}
                         className={`field !text-[13px] !leading-snug ${f.value === TBC ? "text-red-700 dark:text-red-400" : ""}`}
                       />
                       {f.note && <p className="muted text-[11px]">{f.note}</p>}
@@ -870,7 +1108,11 @@ export default function Home() {
                   <AutoTextarea
                     aria-label="Deliverables checklist"
                     value={effectiveChecklist}
-                    onChange={(e) => { setChecklist(e.target.value); setChecklistEdited(true); }}
+                    onChange={(e) => {
+                      pushUndoSnapshot();
+                      setChecklist(e.target.value);
+                      setChecklistEdited(true);
+                    }}
                     className="field min-h-[76px] !text-[13px] !leading-snug"
                   />
                 </div>
@@ -881,7 +1123,11 @@ export default function Home() {
                       {outOfScopeEdited && (
                         <button
                           type="button"
-                          onClick={() => { setOutOfScopeEdited(false); setCustomOutOfScope(""); }}
+                          onClick={() => {
+                            pushUndoSnapshot();
+                            setOutOfScopeEdited(false);
+                            setCustomOutOfScope("");
+                          }}
                           className="text-xs font-bold underline"
                         >
                           Reset
@@ -893,7 +1139,11 @@ export default function Home() {
                   <AutoTextarea
                     aria-label="Not included unless added separately"
                     value={outOfScope}
-                    onChange={(e) => { setCustomOutOfScope(e.target.value); setOutOfScopeEdited(true); }}
+                    onChange={(e) => {
+                      pushUndoSnapshot();
+                      setCustomOutOfScope(e.target.value);
+                      setOutOfScopeEdited(true);
+                    }}
                     className="field min-h-[76px] !text-[13px] !leading-snug"
                   />
                   <p className="muted mt-1 text-[11px]">Auto-filled from unresolved &ldquo;To be confirmed&rdquo; items and flagged scope conflicts.</p>
@@ -922,6 +1172,120 @@ export default function Home() {
             <button type="button" onClick={() => goToStep(3)} className="btn-ghost">Back to clarify</button>
             <button type="button" onClick={startFresh} className="btn">New request</button>
           </div>
+        </div>
+      )}
+
+      {threePane && analysis && visible && risk && (
+        <section aria-label="Three-pane workspace" className="hidden gap-3 xl:grid xl:grid-cols-12">
+          <div className="card flex h-[calc(100vh-165px)] min-w-0 flex-col xl:col-span-4">
+            <div className="mb-2 flex shrink-0 items-center justify-between gap-2">
+              <h2 className="text-sm font-extrabold">1. Original request</h2>
+              {visible.flags.length > 0 && (
+                <button type="button" onClick={() => setShowFlags(!showFlags)} className="text-xs font-bold underline">
+                  {showFlags ? "Hide conflicts" : `Conflicts (${visible.flags.length})`}
+                </button>
+              )}
+            </div>
+            {showFlags && <div className="mb-2 shrink-0"><FlagsPanel flags={visible.flags} onDismiss={(id) => setDismissed([...dismissed, id])} /></div>}
+            <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+              <HighlightedText text={shownText} items={analysis.items.filter((i) => i.origin !== "reply")} activeId={activeId} onSelect={select} onClarify={clarifyHighlight} />
+            </div>
+          </div>
+
+          <div className="card flex h-[calc(100vh-165px)] min-w-0 flex-col xl:col-span-4">
+            <h2 className="mb-2 shrink-0 text-sm font-extrabold">2. Review &amp; clarify ({openQuestions.length} open)</h2>
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+              <QuestionsPanel
+                questions={questions}
+                answers={answers}
+                typed={typed}
+                notes={notes}
+                labelFor={labelFor}
+                onPick={pick}
+                onType={typeAnswer}
+                onClear={clearAnswer}
+              />
+              <AskClient
+                openCount={openQuestions.length}
+                getEmail={() => questionsAsEmail(analysis, openQuestions)}
+                getChat={() => questionsAsChat(openQuestions)}
+                hasContext={Boolean(shownText)}
+                linkResult={clientLink}
+                onCreateLink={createClientLink}
+              />
+              <ReplyMerge
+                reply={reply} setReply={setReply} onMerge={merge} merging={merging} error={mergeError}
+                changes={analysis.changes ?? []} mergedReply={mergedReply}
+                replyItems={analysis.items.filter((i) => i.origin === "reply")}
+                activeId={activeId} onSelect={select}
+              />
+            </div>
+          </div>
+
+          <div className="card flex h-[calc(100vh-165px)] min-w-0 flex-col xl:col-span-4">
+            <div className="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-1.5">
+              <h2 className="text-sm font-extrabold">3. Live draft</h2>
+              <div className="flex flex-wrap gap-1.5">
+                <button type="button" onClick={undoBrief} disabled={!undoStack.length} className="btn-ghost btn-sm">Undo</button>
+                <button type="button" onClick={() => saveManualSnapshot()} className="btn-ghost btn-sm">{snapshotFeedback || "Snapshot"}</button>
+                <CopyButton label="Copy brief" getText={() => briefToText(analysis, fields, outOfScope)} />
+              </div>
+            </div>
+            <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-1">
+              {fields.map((f, idx) => (
+                <div key={f.key}>
+                  <label htmlFor={`tp-${f.key}`} className="mb-0.5 block text-xs font-bold">{f.label}</label>
+                  <AutoTextarea
+                    id={`tp-${f.key}`}
+                    value={f.value}
+                    onChange={(e) => {
+                      pushUndoSnapshot();
+                      setFields(fields.map((x, j) => (j === idx ? { ...x, value: e.target.value } : x)));
+                    }}
+                    className={`field !text-xs ${f.value === TBC ? "text-red-700 dark:text-red-400" : ""}`}
+                  />
+                </div>
+              ))}
+              <BeforeAfter before={shownText} after={finalMessage(analysis, fields, tone)} tone={tone} onToneChange={setTone} />
+            </div>
+          </div>
+        </section>
+      )}
+
+      {analysis && (
+        <div
+          aria-label="Mobile navigation bar"
+          className="fixed inset-x-0 bottom-0 z-30 flex items-center gap-2 border-t border-zinc-300 bg-[#fafafb]/95 px-3 py-2 backdrop-blur-sm dark:border-zinc-700 dark:bg-zinc-900/95 sm:hidden print:hidden"
+        >
+          <button
+            type="button"
+            disabled={step <= 1}
+            onClick={() => goToStep(Math.max(1, step - 1) as Step)}
+            className="btn-ghost flex-1 !px-2 !text-xs"
+          >
+            Back
+          </button>
+          <CopyButton
+            label="Copy"
+            ghost
+            getText={() =>
+              step === 3
+                ? questionsToText(openQuestions)
+                : step === 4
+                ? finalMessage(analysis, fields, tone)
+                : briefToText(analysis, fields, outOfScope)
+            }
+          />
+          <button
+            type="button"
+            onClick={() => {
+              if (step < 4) goToStep((step + 1) as Step);
+              else startFresh();
+            }}
+            className="btn flex-1 !px-2 !text-xs"
+          >
+            {step < 4 ? "Next" : "New"}
+          </button>
         </div>
       )}
     </main>

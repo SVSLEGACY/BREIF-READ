@@ -10,7 +10,7 @@ import { SAMPLES } from "../lib/samples";
 import { computeFlags } from "../lib/contradictions";
 import { mergeReply } from "../lib/merge";
 import { briefToMarkdown, questionsAsChat, questionsAsEmail, scopeSummary } from "../lib/exports";
-import { computeClarityPct, computeRisk, computeScore } from "../lib/score";
+import { computeClarityPct, computeRisk, computeScore, isReadyToSend } from "../lib/score";
 import { detectProjectType } from "../lib/rules";
 import { parseModelOutput, type Item } from "../lib/types";
 import { interpretAnswers, safeShort } from "../lib/answers";
@@ -572,6 +572,17 @@ async function t(name: string, fn: () => void | Promise<void>) {
     assert.ok(sumStd.includes("Rs 25,000") && sumStd.includes("added after original request"));
     assert.ok(sumWa.includes("*Scope Update") && sumWa.includes("*Added:*"));
     assert.ok(sumMail.includes("Subject: Brief Scope Update Summary") && sumMail.includes("20 January"));
+  });
+
+  await t("ready-to-send rule: requires all High-priority items settled AND clarity >= 70%", async () => {
+    const a = await analyse("Need a 5-page website with online ordering by 20 January, budget Rs 25,000.", "website");
+    const brief = buildBrief(a);
+    // Still missing "done" (High priority) even though other items settled -> not ready
+    assert.equal(isReadyToSend(a.items, "website", [], brief.fields), false);
+    // Settling "done" pushes all High-priority settled and clarity >= 70% -> ready
+    const withDone = brief.fields.map((f) => (f.key === "done" ? { ...f, value: "When approved" } : f));
+    assert.ok(computeClarityPct(a.items, "website", [], withDone) >= 70);
+    assert.equal(isReadyToSend(a.items, "website", [], withDone), true);
   });
 
   console.log(`\n${passed} tests passed`);

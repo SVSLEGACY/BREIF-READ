@@ -33,6 +33,9 @@ export default function CopyButton({
     }
     if (timerRef.current) clearTimeout(timerRef.current);
     setDone(true);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("briefready:toast", { detail: `${label}: copied to clipboard` }));
+    }
     timerRef.current = setTimeout(() => setDone(false), 1500);
   }
 

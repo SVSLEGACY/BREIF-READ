@@ -80,6 +80,26 @@ export function computeClarityPct(
   return total > 0 ? Math.min(100, Math.round((earned / total) * 100)) : 0;
 }
 
+/**
+ * Readiness rule for the status badge ("Ready to send" vs "Not ready yet"):
+ * A brief is ready to send when BOTH conditions hold:
+ * 1. Every High-priority checklist topic for the project type is settled (no High-priority Missing/open decisions).
+ * 2. Priority-weighted clarity percentage is at least 70%.
+ */
+export function isReadyToSend(
+  items: Item[],
+  projectType: ProjectType,
+  answered: Topic[] = [],
+  fields?: BriefFieldLike[],
+): boolean {
+  const settled = effectiveSettledTopics(items, answered, fields);
+  const highReady = CHECKLISTS[projectType]
+    .filter((t) => TOPIC_INFO[t].priority === "High")
+    .every((t) => settled.has(t));
+  if (!highReady) return false;
+  return computeClarityPct(items, projectType, answered, fields) >= 70;
+}
+
 export type RiskLevel = "Low" | "Medium" | "High";
 
 /** Simple scope-risk rating with a one-line reason. */
