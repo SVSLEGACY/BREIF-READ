@@ -44,7 +44,7 @@
 ## 3. Testing Summary (Verified Locally)
 - **TypeScript typecheck (`npx.cmd tsc --noEmit`):** Exit code `0` (zero errors).
 - **Next.js production build & lint (`npm.cmd run build`):** Compiled cleanly (`/` `103 kB`, `/clarify` `2.57 kB`, all 4 API routes built, `0` warnings/errors).
-- **Unit & integration suite (`npm.cmd test` — `tests/run.ts`):** **40 / 40 passed**, covering quote verification, Hinglish/Devanagari rules, fallback paths, `clarifyLink` round trip / compression / version errors / XSS safety, numbered reply rules merge, 20-snapshot capping, corrupt storage resilience, diff logic, 3-tone summaries, and `isReadyToSend`.
+- **Unit & integration suite (`npm.cmd test` — `tests/run.ts`):** **44 / 44 passed**, covering quote verification, Hinglish/Devanagari rules, fallback paths, `clarifyLink` round trip / compression / version errors / XSS safety, numbered reply rules merge, 20-snapshot capping, corrupt storage resilience, diff logic, 3-tone summaries, and `isReadyToSend`.
 - **Browser E2E suite (`tests/e2e/e2e.py` against `tests/e2e/mock_gemini.py`):** **128 / 128 passed, 0 failed**, covering desktop (`1280x900`, `1440x900`), mobile (`390x844` and `360x640`), dark/light modes, print layout, `/clarify` full merge loop & XSS safety, revision timeline & scope-creep diff copy, walkthrough persistence, `Ctrl+Enter`, highlight popover `Esc` focus restoration & settlement, Undo/Redo, 3-pane workspace, API validation limits, and zero console/page errors.
 
 ---
@@ -58,3 +58,22 @@
 
 ## 5. Team Member Contributions
 - **Soham (Solo Developer):** Architecture, prompt & quote-verification design, Next.js frontend & API routes, Round 2 multimodal OCR/history/theming improvements, Round 3 Phases 1–3 implementation (`/clarify` link flow, revision snapshots & scope-creep diff, UI/UX & accessibility polish), automated unit & Playwright E2E test suites, and deployment setup.
+
+
+## Final review pass: bugs fixed and plain-language redesign
+
+**Bugs found while testing the Round 2 + Round 3 flow (all fixed, with regression tests)**
+1. A numbered `/clarify` reply was only parsed by code when the model call failed; if Gemini succeeded but returned nothing, client answers were silently lost. Code now reads the strict numbered lines first, then adds model items.
+2. Our own echoed question text (`You wrote "ASAP"...`) was scanned as client wording and created fake Unclear items. Those ranges are now skipped.
+3. "Copy change summary" repeated the source tag, e.g. `(client reply) (client reply, added after original request)`. The suffix is now stripped for display.
+4. Promise-only chips ("A fixed amount I will share") are no longer treated as a settled answer in the reply merge; they stay "To be confirmed".
+5. The first-run walkthrough e2e test raced hydration; it now waits for the banner.
+
+**UI simplification**
+- Plainer labels: "Clarity: 27%" is now "27% clear", "Scope risk" is "Scope-creep risk", "Not ready yet" is "Not ready to send", "3-pane view" is "Side by side".
+- Review summary card no longer repeats the badges already in the sticky status bar.
+- Client page: removed the internal "High" priority tag, simpler wording ("A few quick questions about your project", "N of M done").
+- Undo/Redo are quiet text links; only "Copy final message" is a filled primary button, other Copy buttons are outlined.
+- New visual identity: self-hosted Atkinson Hyperlegible (body) and Bricolage Grotesque (headings), both SIL OFL, in `app/fonts/`; cool slate palette with a navy primary (`ink`) replacing pure black/white. Removing the Google Fonts request also lets `npm run build` work offline.
+
+**Verification:** `tsc` clean, 44/44 unit tests, 128/128 browser tests, production build succeeds.

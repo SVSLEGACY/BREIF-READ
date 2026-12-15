@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { TBC } from "@/lib/brief";
-import { diffSnapshots, formatChangeSummary } from "@/lib/diff";
+import { diffSnapshots, formatChangeSummary, stripSourceSuffix } from "@/lib/diff";
 import type { FinalTone } from "@/lib/final";
 import type { DraftSnapshot } from "@/lib/history";
 import type { BriefSnapshot } from "@/lib/snapshots";
@@ -103,7 +103,7 @@ export default function HistoryPanel({
       aria-label="Draft history"
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
-      <div className="flex h-full w-full max-w-xl flex-col border-l border-zinc-300 bg-[#fafafb] p-4 shadow-xl dark:border-zinc-700 dark:bg-zinc-900">
+      <div className="flex h-full w-full max-w-xl flex-col border-l border-zinc-300 bg-white p-4 shadow-xl dark:border-zinc-700 dark:bg-zinc-900">
         <div className="mb-2.5 flex items-center justify-between gap-2 border-b border-zinc-200 pb-2.5 dark:border-zinc-800">
           <div>
             <h2 className="text-lg font-extrabold">History &amp; revisions</h2>
@@ -121,8 +121,8 @@ export default function HistoryPanel({
               onClick={() => setTab("revisions")}
               className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${
                 tab === "revisions"
-                  ? "border-black bg-black text-white dark:border-white dark:bg-white dark:text-black"
-                  : "border-zinc-300 bg-[#f6f6f7] text-zinc-700 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300"
+                  ? "border-ink bg-ink text-white dark:border-ink-pale dark:bg-ink-pale dark:text-ink"
+                  : "border-zinc-300 bg-zinc-50 text-zinc-700 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300"
               }`}
             >
               Revisions &amp; diff ({snapshots.length})
@@ -135,8 +135,8 @@ export default function HistoryPanel({
             onClick={() => setTab("drafts")}
             className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${
               tab === "drafts"
-                ? "border-black bg-black text-white dark:border-white dark:bg-white dark:text-black"
-                : "border-zinc-300 bg-[#f6f6f7] text-zinc-700 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300"
+                ? "border-ink bg-ink text-white dark:border-ink-pale dark:bg-ink-pale dark:text-ink"
+                : "border-zinc-300 bg-zinc-50 text-zinc-700 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300"
             }`}
           >
             Saved drafts ({items.length})
@@ -146,7 +146,7 @@ export default function HistoryPanel({
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
           {tab === "revisions" && hasActiveBrief && (
             <>
-              <div className="rounded-lg border border-zinc-300 bg-[#f6f6f7] p-2.5 dark:border-zinc-700 dark:bg-zinc-950">
+              <div className="rounded-lg border border-zinc-300 bg-zinc-50 p-2.5 dark:border-zinc-700 dark:bg-zinc-950">
                 <p className="mb-1.5 text-xs font-bold">Save a snapshot of your current brief</p>
                 <div className="flex flex-wrap gap-2">
                   <input
@@ -172,9 +172,9 @@ export default function HistoryPanel({
                     const delta = prev ? snap.clarityPct - prev.clarityPct : 0;
                     const deltaLabel = prev ? `${delta >= 0 ? "+" : ""}${delta}%` : "Baseline";
                     return (
-                      <li key={snap.id} className="rounded-lg border border-zinc-300 bg-[#f6f6f7] p-2 text-xs dark:border-zinc-700 dark:bg-zinc-950">
+                      <li key={snap.id} className="rounded-lg border border-zinc-300 bg-zinc-50 p-2 text-xs dark:border-zinc-700 dark:bg-zinc-950">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="tag border-black bg-black text-white dark:border-white dark:bg-white dark:text-black">
+                          <span className="tag border-ink bg-ink text-white dark:border-ink-pale dark:bg-ink-pale dark:text-ink">
                             {idx === 0 ? "Original" : `#${idx + 1}`}
                           </span>
                           <span className="font-bold">{snap.label}</span>
@@ -189,7 +189,7 @@ export default function HistoryPanel({
                 </ol>
               </section>
 
-              <section aria-label="Scope-creep diff" className="rounded-lg border border-zinc-300 bg-[#f6f6f7] p-3 dark:border-zinc-700 dark:bg-zinc-950">
+              <section aria-label="Scope-creep diff" className="rounded-lg border border-zinc-300 bg-zinc-50 p-3 dark:border-zinc-700 dark:bg-zinc-950">
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-xs font-bold uppercase tracking-wide">Scope-creep comparison</h3>
                   {diff && (
@@ -257,7 +257,7 @@ export default function HistoryPanel({
                                     {e.source && <span className="tag tag-plain">{e.source}</span>}
                                     {e.addedAfterOriginal && <span className="tag tag-unclear">Added after original request</span>}
                                   </div>
-                                  <p className="mt-0.5 break-words">{e.after}</p>
+                                  <p className="mt-0.5 break-words">{stripSourceSuffix(e.after)}</p>
                                 </li>
                               ))}
                             </ul>
@@ -275,7 +275,7 @@ export default function HistoryPanel({
                                     {e.source && <span className="tag tag-plain">{e.source}</span>}
                                     {e.addedAfterOriginal && <span className="tag tag-unclear">Added after original request</span>}
                                   </div>
-                                  <p className="mt-0.5 break-words"><span className="muted line-through">{e.before}</span> &rarr; {e.after}</p>
+                                  <p className="mt-0.5 break-words"><span className="muted line-through">{stripSourceSuffix(e.before)}</span> &rarr; {stripSourceSuffix(e.after)}</p>
                                 </li>
                               ))}
                             </ul>
@@ -320,7 +320,7 @@ export default function HistoryPanel({
                                   onClick={() => setSummaryTone(t)}
                                   className={`rounded-full border px-2 py-0.5 text-[11px] ${
                                     summaryTone === t
-                                      ? "border-black bg-black font-bold text-white dark:border-white dark:bg-white dark:text-black"
+                                      ? "border-ink bg-ink font-bold text-white dark:border-ink-pale dark:bg-ink-pale dark:text-ink"
                                       : "border-zinc-400 bg-white font-medium text-zinc-600 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-300"
                                   }`}
                                 >
@@ -362,14 +362,14 @@ export default function HistoryPanel({
                   return (
                     <div
                       key={item.id}
-                      className={`rounded-lg border p-2.5 ${isCurrent ? "border-black bg-zinc-100 dark:border-white dark:bg-zinc-800/70" : "border-zinc-300 bg-[#f6f6f7] dark:border-zinc-700 dark:bg-zinc-950"}`}
+                      className={`rounded-lg border p-2.5 ${isCurrent ? "border-ink bg-zinc-100 dark:border-ink-pale dark:bg-zinc-800/70" : "border-zinc-300 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-950"}`}
                     >
                       <div className="mb-1 flex flex-wrap items-center gap-1.5">
                         <span className="tag tag-plain">{TYPE_LABEL[item.projectType]}</span>
                         <span className="tag tag-plain">Step {item.step}: {STEP_NAME[item.step]}</span>
                         <span className="tag tag-confirmed">{item.clarityPct}% clear</span>
                         {snapCount > 0 && <span className="tag tag-plain">{snapCount} rev</span>}
-                        {isCurrent && <span className="tag border-black bg-black text-white dark:border-white dark:bg-white dark:text-black">Current</span>}
+                        {isCurrent && <span className="tag border-ink bg-ink text-white dark:border-ink-pale dark:bg-ink-pale dark:text-ink">Current</span>}
                       </div>
                       <p className="text-sm font-bold leading-snug">{item.title}</p>
                       <p className="muted mt-0.5 text-xs">

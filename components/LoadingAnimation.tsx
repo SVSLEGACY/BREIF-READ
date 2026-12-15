@@ -38,7 +38,7 @@ export default function LoadingAnimation({
     <div
       role="status"
       aria-live="polite"
-      className="absolute inset-0 z-10 flex flex-col items-center justify-center rounded-lg border border-zinc-300 bg-[#fafafb]/95 px-4 text-center backdrop-blur-[2px] dark:border-zinc-700 dark:bg-zinc-900/95"
+      className="absolute inset-0 z-10 flex flex-col items-center justify-center rounded-lg border border-zinc-300 bg-white/95 px-4 text-center backdrop-blur-[2px] dark:border-zinc-700 dark:bg-zinc-900/95"
     >
       <div
         ref={containerRef}
@@ -56,7 +56,7 @@ export default function LoadingAnimation({
               key={label}
               className={`rounded-full border px-2.5 py-0.5 font-bold ${
                 active
-                  ? "border-black bg-black text-white dark:border-white dark:bg-white dark:text-black"
+                  ? "border-ink bg-ink text-white dark:border-ink-pale dark:bg-ink-pale dark:text-ink"
                   : done
                   ? "border-green-600 bg-green-100 text-green-800 dark:border-green-500 dark:bg-green-950 dark:text-green-300"
                   : "border-zinc-300 text-zinc-500 dark:border-zinc-700 dark:text-zinc-400"

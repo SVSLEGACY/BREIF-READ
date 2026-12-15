@@ -83,7 +83,7 @@ export default function ClarifyClientPage() {
             <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">BriefReady</h1>
             {payload && <span className="tag tag-plain !px-2 !py-0.5 !text-xs">{TYPE_LABEL[payload.projectType]}</span>}
           </div>
-          <p className="muted text-xs sm:text-sm">Quick questions to lock in your project scope.</p>
+          <p className="muted text-xs sm:text-sm">A few quick questions about your project.</p>
         </div>
         <ThemeToggle />
       </header>
@@ -113,7 +113,7 @@ export default function ClarifyClientPage() {
 
           <section className="card" aria-label="Progress">
             <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
-              <span>{handledCount} of {total} reviewed ({answeredCount} answered)</span>
+              <span>{handledCount} of {total} done</span>
               <span>{progressPct}%</span>
             </div>
             <div
@@ -125,7 +125,7 @@ export default function ClarifyClientPage() {
               className="h-2.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800"
             >
               <div
-                className="h-full bg-black transition-all dark:bg-white"
+                className="h-full bg-ink transition-all dark:bg-ink-pale"
                 style={{ width: `${progressPct}%` }}
               />
             </div>
@@ -143,9 +143,6 @@ export default function ClarifyClientPage() {
                   className={`card transition-colors ${isAnswered ? "border-green-600 dark:border-green-500" : isSkipped ? "opacity-75" : ""}`}
                 >
                   <div className="mb-2 flex flex-wrap items-center gap-2">
-                    <span className={`tag ${q.priority === "High" ? "border-black bg-black text-white dark:border-white dark:bg-white dark:text-black" : "tag-plain"}`}>
-                      {q.priority}
-                    </span>
                     <span className="muted text-xs font-bold">Question {idx + 1}</span>
                     {isAnswered && <span className="tag tag-confirmed">Answered</span>}
                     {isSkipped && <span className="tag tag-plain">Skipped</span>}
@@ -175,8 +172,8 @@ export default function ClarifyClientPage() {
                                 onClick={() => pickOption(q.id, opt)}
                                 className={`min-h-[44px] rounded-full border px-3.5 py-2 text-xs sm:text-sm ${
                                   selected
-                                    ? "border-black bg-black font-bold text-white dark:border-white dark:bg-white dark:text-black"
-                                    : "border-zinc-400 bg-[#f6f6f7] font-medium text-zinc-700 hover:border-zinc-500 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-300"
+                                    ? "border-ink bg-ink font-bold text-white dark:border-ink-pale dark:bg-ink-pale dark:text-ink"
+                                    : "border-zinc-400 bg-zinc-50 font-medium text-zinc-700 hover:border-zinc-500 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-300"
                                 }`}
                               >
                                 {opt}
@@ -206,7 +203,7 @@ export default function ClarifyClientPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-base font-extrabold">Your reply</h2>
-                <p className="muted text-xs">Send this back so the brief updates with your exact answers.</p>
+                <p className="muted text-xs">Send this back so the brief can be finished with your exact answers.</p>
               </div>
               <CopyButton label="Copy reply" getText={() => replyText} disabled={!replyText} />
             </div>

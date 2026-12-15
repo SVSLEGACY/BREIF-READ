@@ -38,8 +38,14 @@ export function verifyItems(text: string, items: ModelOutput["items"], origin?: 
 }
 
 /** Merge rule-based vague words without duplicating overlapping model Unclear spans. */
-export function mergeVagueWords(text: string, drafts: Draft[], origin?: "reply") {
+export function mergeVagueWords(
+  text: string,
+  drafts: Draft[],
+  origin?: "reply",
+  skipRanges: Array<[number, number]> = [],
+) {
   for (const v of scanVague(text)) {
+    if (v.start !== undefined && v.end !== undefined && skipRanges.some(([a, b]) => v.start! < b && a < v.end!)) continue;
     const overlap = drafts.find(
       (x) =>
         x.label === "unclear" &&

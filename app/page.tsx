@@ -751,7 +751,7 @@ export default function Home() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-16 right-4 z-50 rounded-lg border border-black bg-black px-3 py-2 text-xs font-bold text-white shadow-lg dark:border-white dark:bg-white dark:text-black sm:bottom-4 print:hidden"
+          className="fixed bottom-16 right-4 z-50 rounded-lg border border-ink bg-ink px-3 py-2 text-xs font-bold text-white shadow-lg dark:border-ink-pale dark:bg-ink-pale dark:text-ink sm:bottom-4 print:hidden"
         >
           {toast}
         </div>
@@ -814,18 +814,18 @@ export default function Home() {
             <div
               role="region"
               aria-label="Quick start guide"
-              className="mb-3 flex flex-wrap items-start justify-between gap-2 rounded-lg border border-zinc-300 bg-[#f6f6f7] p-2.5 text-xs dark:border-zinc-700 dark:bg-zinc-950"
+              className="mb-3 flex flex-wrap items-start justify-between gap-2 rounded-lg border border-zinc-300 bg-zinc-50 p-2.5 text-xs dark:border-zinc-700 dark:bg-zinc-950"
             >
               <div>
-                <p className="font-extrabold">Quick guide (first run):</p>
+                <p className="font-bold">How this works:</p>
                 <p className="muted mt-0.5">
-                  1. Paste text or drop a screenshot/PDF &rarr; 2. Tap yellow highlights to clarify vague words &rarr; 3. Share a client link or merge replies &rarr; 4. Copy a scope-safe brief.
+                  Paste what the client wrote. BriefReady marks the vague parts in yellow. Answer the questions yourself or send them to your client, then copy the finished brief.
                 </p>
               </div>
               <button type="button" onClick={dismissWalkthrough} className="btn-ghost btn-sm">Got it</button>
             </div>
           )}
-          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
             <label htmlFor="request" className="text-sm font-bold">Paste the client&rsquo;s request</label>
             <div className="flex items-center gap-2">
               <input
@@ -859,7 +859,7 @@ export default function Home() {
               const file = e.dataTransfer.files?.[0];
               if (file) void extractFromFile(file);
             }}
-            className={`relative rounded-lg ${draggingFile ? "ring-2 ring-black dark:ring-white" : ""}`}
+            className={`relative rounded-xl ${draggingFile ? "ring-2 ring-ink dark:ring-ink-pale" : ""}`}
           >
             <textarea
               id="request"
@@ -878,10 +878,10 @@ export default function Home() {
                 }
               }}
               readOnly={loading || extracting}
-              rows={11}
+              rows={7}
               maxLength={4000}
               placeholder="Paste text here, or drop a WhatsApp screenshot, PDF, or voice note. Example: Hi, need a modern website for my bakery, simple, with online ordering. Want it ASAP. Budget is flexible."
-              className="field min-h-[240px] resize-none lg:min-h-[300px]"
+              className="field prompt-glow min-h-[175px] resize-none !rounded-xl lg:min-h-[215px]"
             />
             {(extracting || loading) && (
               <LoadingAnimation
@@ -895,7 +895,7 @@ export default function Home() {
               />
             )}
           </div>
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <label htmlFor="ptype" className="text-xs font-bold">Project type</label>
               <select id="ptype" value={type} onChange={(e) => setType(e.target.value as ProjectType | "auto")} className="field !w-auto">
@@ -952,16 +952,8 @@ export default function Home() {
 
           <section className="card" aria-label="Summary">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="mr-1 text-sm font-extrabold sm:text-base">Here&rsquo;s what needs fixing</h2>
+              <h2 className="mr-1 text-sm font-extrabold sm:text-base">What needs fixing</h2>
               <span className="tag tag-plain !px-2 !py-0.5 !text-xs">{TYPE_LABEL[analysis.projectType]}</span>
-              <span className={`tag ${readyToSend ? "tag-confirmed" : "tag-unclear"} !px-2 !py-0.5 !text-xs`}>
-                <StatusIcon kind={readyToSend ? "ok" : "warn"} />
-                Clarity: {clarityPct}% &ndash; {readyToSend ? "Ready to send" : "Not ready yet"}
-              </span>
-              <span className={`tag ${risk.level === "Low" ? "tag-confirmed" : risk.level === "Medium" ? "tag-unclear" : "tag-missing"} !px-2 !py-0.5 !text-xs`}>
-                <StatusIcon kind={risk.level === "Low" ? "ok" : risk.level === "Medium" ? "warn" : "bad"} />
-                Scope risk: {risk.level}
-              </span>
               {visible.flags.length > 0 && (
                 <button type="button" onClick={() => setShowFlags(!showFlags)} className="ml-auto text-xs font-bold underline" aria-expanded={showFlags}>
                   {showFlags ? "Hide conflicts" : `Show conflicts (${visible.flags.length})`}
@@ -974,8 +966,7 @@ export default function Home() {
               <span className="tag tag-missing"><StatusIcon kind="bad" />{counts.missing} missing</span>
               <span className="tag tag-confirmed"><StatusIcon kind="ok" />{counts.confirmed} already clear</span>
               <span className="muted sm:ml-auto">
-                <span className="font-bold text-green-700 dark:text-green-400">Green</span> = clearly stated.{" "}
-                <span className="font-bold text-yellow-600 dark:text-yellow-400">Yellow</span> = vague. Tap a highlight to clarify.
+                Yellow words in the request are vague. Tap one to settle it.
               </span>
             </div>
             {showFlags && <div className="mt-2.5"><FlagsPanel flags={visible.flags} onDismiss={(id) => setDismissed([...dismissed, id])} /></div>}
@@ -1074,12 +1065,12 @@ export default function Home() {
               <div className="mb-2.5 flex shrink-0 flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-extrabold">Your draft brief</h2>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <button type="button" onClick={undoBrief} disabled={!undoStack.length} className="btn-ghost btn-sm print:hidden" title="Undo (Ctrl+Z)">Undo</button>
-                  <button type="button" onClick={redoBrief} disabled={!redoStack.length} className="btn-ghost btn-sm print:hidden" title="Redo (Ctrl+Shift+Z)">Redo</button>
+                  <button type="button" onClick={undoBrief} disabled={!undoStack.length} className="btn-link" title="Undo (Ctrl+Z)">Undo</button>
+                  <button type="button" onClick={redoBrief} disabled={!redoStack.length} className="btn-link" title="Redo (Ctrl+Shift+Z)">Redo</button>
                   <button type="button" onClick={() => saveManualSnapshot()} className="btn-ghost btn-sm print:hidden">
                     {snapshotFeedback || "Save snapshot"}
                   </button>
-                  <CopyButton label="Copy brief" getText={() => briefToText(analysis, fields, outOfScope)} />
+                  <CopyButton label="Copy brief" ghost getText={() => briefToText(analysis, fields, outOfScope)} />
                 </div>
               </div>
               <div className="min-h-0 flex-1 space-y-3 lg:overflow-y-auto lg:pr-1 print:overflow-visible">
@@ -1103,7 +1094,7 @@ export default function Home() {
                 <div>
                   <div className="mb-1 flex items-center justify-between gap-2">
                     <h3 className="text-sm font-extrabold">Deliverables checklist</h3>
-                    <CopyButton label="Copy checklist" getText={() => `DELIVERABLES CHECKLIST\n${effectiveChecklist}`} />
+                    <CopyButton label="Copy checklist" ghost getText={() => `DELIVERABLES CHECKLIST\n${effectiveChecklist}`} />
                   </div>
                   <AutoTextarea
                     aria-label="Deliverables checklist"
@@ -1134,7 +1125,7 @@ export default function Home() {
                         </button>
                       )}
                     </div>
-                    <CopyButton label="Copy exclusions" getText={() => `NOT INCLUDED UNLESS ADDED SEPARATELY\n${outOfScope}`} />
+                    <CopyButton label="Copy exclusions" ghost getText={() => `NOT INCLUDED UNLESS ADDED SEPARATELY\n${outOfScope}`} />
                   </div>
                   <AutoTextarea
                     aria-label="Not included unless added separately"
@@ -1228,7 +1219,7 @@ export default function Home() {
               <div className="flex flex-wrap gap-1.5">
                 <button type="button" onClick={undoBrief} disabled={!undoStack.length} className="btn-ghost btn-sm">Undo</button>
                 <button type="button" onClick={() => saveManualSnapshot()} className="btn-ghost btn-sm">{snapshotFeedback || "Snapshot"}</button>
-                <CopyButton label="Copy brief" getText={() => briefToText(analysis, fields, outOfScope)} />
+                <CopyButton label="Copy brief" ghost getText={() => briefToText(analysis, fields, outOfScope)} />
               </div>
             </div>
             <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-1">
@@ -1255,7 +1246,7 @@ export default function Home() {
       {analysis && (
         <div
           aria-label="Mobile navigation bar"
-          className="fixed inset-x-0 bottom-0 z-30 flex items-center gap-2 border-t border-zinc-300 bg-[#fafafb]/95 px-3 py-2 backdrop-blur-sm dark:border-zinc-700 dark:bg-zinc-900/95 sm:hidden print:hidden"
+          className="fixed inset-x-0 bottom-0 z-30 flex items-center gap-2 border-t border-zinc-300 bg-white/95 px-3 py-2 backdrop-blur-sm dark:border-zinc-700 dark:bg-zinc-900/95 sm:hidden print:hidden"
         >
           <button
             type="button"

@@ -23,7 +23,7 @@ export default function Stepper({ step, unlocked, onGo }: { step: Step; unlocked
                 disabled={!enabled}
                 aria-current={current ? "step" : undefined}
                 className={`flex min-h-[44px] w-full items-center justify-center gap-1 rounded-lg border px-1 py-1.5 text-xs font-bold disabled:opacity-40 sm:min-h-0 sm:gap-2 sm:text-sm ${
-                  current ? "border-black bg-black text-white dark:border-white dark:bg-white dark:text-black" : "border-zinc-400 dark:border-zinc-600"
+                  current ? "border-ink bg-ink text-white dark:border-ink-pale dark:bg-ink-pale dark:text-ink" : "border-zinc-400 dark:border-zinc-600"
                 }`}
               >
                 <span className="text-[11px]">{s.n}</span> {s.label}

@@ -503,6 +503,60 @@ async function t(name: string, fn: () => void | Promise<void>) {
     assert.ok(replied.some((i) => i.topic === "content" && i.quote === "I will provide everything"));
   });
 
+  await t("merge: numbered /clarify reply still settles answers when the model succeeds but returns nothing", async () => {
+    const req = "Hi, need a modern website for my bakery, simple, with online ordering. Want it ASAP. Budget is flexible.";
+    const base = await analyse(req, "website", async () => { throw new Error("no key"); });
+    const reply = [
+      '1. You wrote "ASAP". What exact date do you need it by?: Within a week',
+      "2. Which pages or sections do you need (for example Home, About, Menu, Contact)?: Home, Menu, Order, Contact",
+    ].join("\n");
+    const emptyModel = async () => ({ projectType: "website", items: [] }) as any;
+    const merged = await mergeReply(base, req, reply, emptyModel);
+    const settled = merged.items.filter((i) => i.origin === "reply" && i.label === "confirmed");
+    assert.ok(settled.some((i) => i.topic === "deadline" && i.quote === "Within a week"));
+    assert.ok(settled.some((i) => i.topic === "pages" && i.quote === "Home, Menu, Order, Contact"));
+    assert.ok(merged.changes!.length >= 2 && !merged.changes!.some((c) => c.includes("No answers")));
+  });
+
+  await t("merge: promise-only chips (\"I will share\") stay To be confirmed", async () => {
+    const req = "Need a website ASAP. Budget is flexible.";
+    const base = await analyse(req, "website", async () => { throw new Error("no key"); });
+    const reply = [
+      '1. You wrote "ASAP". What exact date do you need it by?: A fixed date I will share',
+      '2. You wrote "flexible". What amount or range do you have in mind?: A fixed amount I will share',
+    ].join("\n");
+    const merged = await mergeReply(base, req, reply, async () => { throw new Error("no key"); });
+    const settled = merged.items.filter((i) => i.origin === "reply" && i.label === "confirmed");
+    assert.equal(settled.length, 0);
+    assert.ok(merged.changes!.some((c) => c.includes("No answers were found")));
+  });
+
+  await t("merge: echoed question text is not scanned as client wording; empty replies say so", async () => {
+    const req = "Need a modern website ASAP. Budget is flexible.";
+    const base = await analyse(req, "website", async () => { throw new Error("no key"); });
+    const reply = '1. You wrote "ASAP". What exact date do you need it by?: Within a week';
+    const merged = await mergeReply(base, req, reply, async () => ({ projectType: "website", items: [] }) as any);
+    const fromReply = merged.items.filter((i) => i.origin === "reply");
+    // "ASAP" lives only in our question text, so it must not become a new Unclear reply item.
+    assert.ok(!fromReply.some((i) => i.label === "unclear" && /asap/i.test(i.quote ?? "")));
+    const none = await mergeReply(base, req, 'You wrote "ASAP" and that is all', async () => ({ projectType: "website", items: [] }) as any);
+    assert.ok(none.changes!.some((c) => c.includes("No answers were found")));
+  });
+
+  await t("diff: change summary does not repeat the (client reply) source tag", async () => {
+    const req = "Need a modern website ASAP.";
+    const base = await analyse(req, "website", async () => { throw new Error("no key"); });
+    const reply = "1. Which pages or sections do you need (for example Home, About, Menu, Contact)?: Home, Menu, Order, Contact";
+    const merged = await mergeReply(base, req, reply, async () => { throw new Error("no key"); });
+    const b0 = buildBrief(base), b1 = buildBrief(merged);
+    const s0 = createBriefSnapshot({ label: "Original request", analysis: base, fields: b0.fields, checklist: b0.checklist, outOfScope: "", timestamp: 1000 });
+    const s1 = createBriefSnapshot({ label: "Client reply merged", analysis: merged, fields: b1.fields, checklist: b1.checklist, outOfScope: "", timestamp: 2000 });
+    const text = formatChangeSummary(s0, s1, diffSnapshots(s0, s1), "standard");
+    assert.ok(text.includes("Home, Menu, Order, Contact"));
+    assert.equal((text.match(/client reply/g) || []).length >= 1, true);
+    assert.ok(!text.includes("(client reply) (client reply"), text);
+  });
+
   await t("snapshots: append caps at 20 while preserving Original request, sanitize handles corrupt storage", async () => {
     const a = await analyse("Need a 5-page website by 20 January.", "website");
     const b = buildBrief(a);

@@ -73,7 +73,7 @@ with sync_playwright() as p:
     check("review lists missing problems", pg.locator("section[aria-label=Missing] li").count() >= 3)
     check("confirmed items are tucked away by default", pg.locator("details[aria-label='Already clear'] li").count() >= 1 and not pg.locator("details[aria-label='Already clear'] li").first.is_visible())
     check("questions are NOT on the review step", pg.locator("li[data-label]").count() == 0)
-    check("summary: counts, clarity, scope risk", "unclear" in pg.inner_text("[aria-label=Summary]") and "Clarity:" in pg.inner_text("[aria-label=Summary]") and "Scope risk:" in pg.inner_text("[aria-label=Summary]"))
+    check("summary: counts, clarity, scope risk", "unclear" in pg.inner_text("[aria-label=Summary]") and "% clear" in pg.inner_text("[aria-label='Brief status bar']") and "Scope-creep risk:" in pg.inner_text("[aria-label='Brief status bar']"))
     check("conflicts hidden by default", pg.locator("section[aria-label=Conflicts]").count() == 0)
     invariant(pg, bakery, "bakery")
     pg.locator("mark").first.click()
@@ -85,7 +85,7 @@ with sync_playwright() as p:
     pg.click("text=Next: clarify")
     check("moves to step 3 (Clarify)", "Clarify" in pg.inner_text("nav[aria-label=Steps] button[aria-current=step]"))
     check("questions tagged Missing / Unclear with High first", pg.locator("li[data-label=missing]").count() >= 3 and pg.locator("li[data-label=unclear]").count() >= 2 and pg.locator("li[data-label]").first.inner_text().split("\n")[0].strip() == "High")
-    before = pg.locator("text=Clarity:").first.inner_text() if pg.locator("text=Clarity:").count() else ""
+    before = pg.locator("text=% clear").first.inner_text() if pg.locator("text=% clear").count() else ""
     chip = pg.locator("[role=group] button:text-is('Clean and minimal')").first
     chip.click()
     check("chip pressed and question marked Answered", chip.get_attribute("aria-pressed") == "true" and pg.locator("li[data-label] >> text=Answered").count() >= 1)
@@ -235,8 +235,8 @@ with sync_playwright() as p:
 
     # ---------- dark mode
     pg.click("button[aria-label='Dark mode']")
-    check("dark mode on: dark background", pg.evaluate("document.documentElement.classList.contains('dark')") and pg.evaluate("getComputedStyle(document.body).backgroundColor") in ("rgb(9, 9, 11)", "rgb(10, 10, 10)"), pg.evaluate("getComputedStyle(document.body).backgroundColor"))
-    check("dark mode: text is light", pg.evaluate("getComputedStyle(document.body).color") in ("rgb(244, 244, 245)", "rgb(250, 250, 250)"))
+    check("dark mode on: dark background", pg.evaluate("document.documentElement.classList.contains('dark')") and pg.evaluate("getComputedStyle(document.body).backgroundColor") in ("rgb(18, 25, 33)", "rgb(9, 9, 11)", "rgb(10, 10, 10)"), pg.evaluate("getComputedStyle(document.body).backgroundColor"))
+    check("dark mode: text is light", pg.evaluate("getComputedStyle(document.body).color") in ("rgb(238, 240, 242)", "rgb(244, 244, 245)", "rgb(250, 250, 250)"))
     pg.reload()
     check("dark mode survives reload", pg.evaluate("document.documentElement.classList.contains('dark')"))
     analyse(pg, bakery)
@@ -316,10 +316,14 @@ with sync_playwright() as p:
     # ---------- Phase 3: UX polish, popover, undo/redo, sticky bar, walkthrough, 360px phone, 3-pane
     pg.set_viewport_size({"width": 1440, "height": 900})
     pg.goto(BASE)
-    check("walkthrough banner appears on first run", pg.locator("text=Quick guide (first run):").is_visible())
+    try:
+        pg.wait_for_selector("text=How this works:", timeout=5000)
+    except Exception:
+        pass
+    check("walkthrough banner appears on first run", pg.locator("text=How this works:").is_visible())
     pg.click("button:has-text('Got it')")
     pg.reload()
-    check("walkthrough dismissal remembered across reload", pg.locator("text=Quick guide (first run):").count() == 0)
+    check("walkthrough dismissal remembered across reload", pg.locator("text=How this works:").count() == 0)
 
     pg.fill("#request", bakery)
     pg.press("#request", "Control+Enter")
@@ -348,10 +352,10 @@ with sync_playwright() as p:
     check("Redo restores brief field edit", pg.input_value("#f-pages") == "Edited via test")
 
     # 3-pane wide workspace toggle
-    pg.click("button:has-text('3-pane view')")
+    pg.click("button:has-text('Side by side')")
     pg.wait_for_selector("section[aria-label='Three-pane workspace']")
     check("3-pane workspace shows Original, Review/Clarify, and Live Draft", pg.locator("text=1. Original request").is_visible() and pg.locator("text=2. Review & clarify").is_visible() and pg.locator("text=3. Live draft").is_visible())
-    pg.click("button:has-text('4-step view')")
+    pg.click("button:has-text('One step at a time')")
 
     # Small phone 360x640 check (sticky bottom bar, 44px tap targets, full-width chips, zero overflow)
     sm_ctx = b.new_context(viewport={"width": 360, "height": 640}, is_mobile=True, has_touch=True)

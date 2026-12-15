@@ -27,7 +27,7 @@ export default function QuestionsPanel({
         return (
           <li key={q.id} data-label={label} className={`rounded-lg border p-2 ${answered ? "border-green-600 dark:border-green-500" : "border-zinc-300 dark:border-zinc-700"}`}>
             <div className="mb-1 flex flex-wrap items-center gap-1.5">
-              <span className={`tag ${q.priority === "High" ? "border-black bg-black text-white dark:border-white dark:bg-white dark:text-black" : "tag-plain"}`}>{q.priority}</span>
+              <span className={`tag ${q.priority === "High" ? "border-ink bg-ink text-white dark:border-ink-pale dark:bg-ink-pale dark:text-ink" : "tag-plain"}`}>{q.priority}</span>
               <span className={`tag tag-${label}`}><StatusIcon kind={label === "missing" ? "bad" : "warn"} />{label === "missing" ? "Missing" : "Unclear"}</span>
               {answered && <span className="tag tag-confirmed"><StatusIcon kind="ok" />Answered</span>}
               {answered && <button type="button" onClick={() => onClear(q)} className="ml-auto min-h-[44px] px-2 text-xs font-bold underline sm:min-h-0">Clear answer</button>}
@@ -43,7 +43,7 @@ export default function QuestionsPanel({
                       type="button"
                       aria-pressed={on}
                       onClick={() => onPick(q, o)}
-                      className={`min-h-[44px] w-full rounded-full border px-3 py-1 text-left text-xs sm:min-h-0 sm:w-auto sm:px-2.5 sm:py-0.5 sm:text-center ${on ? "border-black bg-black font-bold text-white dark:border-white dark:bg-white dark:text-black" : "border-zinc-400 bg-[#f6f6f7] font-medium text-zinc-500 hover:border-zinc-500 hover:text-zinc-700 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-400 dark:hover:border-zinc-500 dark:hover:text-zinc-200"}`}
+                      className={`min-h-[44px] w-full rounded-full border px-3 py-1 text-left text-xs sm:min-h-0 sm:w-auto sm:px-2.5 sm:py-0.5 sm:text-center ${on ? "border-ink bg-ink font-bold text-white dark:border-ink-pale dark:bg-ink-pale dark:text-ink" : "border-zinc-400 bg-zinc-50 font-medium text-zinc-500 hover:border-zinc-500 hover:text-zinc-700 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-400 dark:hover:border-zinc-500 dark:hover:text-zinc-200"}`}
                     >
                       {o}
                     </button>

@@ -122,7 +122,12 @@ function topicForPrompt(promptPart: string): Topic | null {
 }
 
 /** Deterministic parser for numbered clarification replies ("1. Style: Minimal") plus regex fallback. */
-export function extractReplyFromText(reply: string): Omit<Item, "id">[] {
+/**
+ * Deterministic reader for the strict numbered reply produced by the /clarify page
+ * ("1. <question>: <answer>"). Every answer is a verbatim slice of the reply, so it
+ * needs no model and can always be trusted by the quote check.
+ */
+export function extractNumberedReply(reply: string): Omit<Item, "id">[] {
   const out: Omit<Item, "id">[] = [];
   const seen = new Set<string>();
   const lines = reply.split(/\r?\n/);
@@ -134,7 +139,8 @@ export function extractReplyFromText(reply: string): Omit<Item, "id">[] {
     if (m) {
       const topic = topicForPrompt(m[1]);
       const ans = m[2].trim();
-      const skip = /^(not sure|no idea|unsure|n\/a|skip|skipped|-+)$/i.test(ans);
+      // "Not sure" and promise-only chips ("A fixed amount I will share") settle nothing yet.
+      const skip = /^(not sure|no idea|unsure|n\/a|skip|skipped|-+)$/i.test(ans) || /\bI will (share|list)\b/i.test(ans);
       const vagueOnly = scanVague(ans).some((v) => v.quote!.trim().toLowerCase() === ans.toLowerCase());
       if (topic && ans.length >= 2 && !skip && !vagueOnly) {
         const colonIdx = rawLine.indexOf(":", rawLine.indexOf(m[1]) + m[1].length);
@@ -163,8 +169,42 @@ export function extractReplyFromText(reply: string): Omit<Item, "id">[] {
     }
     offset += lineLen + (reply[offset + lineLen] === "\r" ? 2 : 1);
   }
+  return out;
+}
 
+/**
+ * Character ranges of the echoed question text in a strict numbered reply
+ * ("1. You wrote "ASAP". What date?:"). That text is ours, not the client's words,
+ * so it must never be scanned for vague words or matched as an answer.
+ */
+export function numberedQuestionRanges(reply: string): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  let offset = 0;
+  for (const rawLine of reply.split(/\r?\n/)) {
+    const m = rawLine.match(/^\s*\d+[.)]\s*(.+?)\s*:\s*(.+?)\s*$/);
+    if (m) {
+      const colonIdx = rawLine.indexOf(":", rawLine.indexOf(m[1]) + m[1].length);
+      if (colonIdx > 0) ranges.push([offset, offset + colonIdx + 1]);
+    }
+    offset += rawLine.length + (reply[offset + rawLine.length] === "\r" ? 2 : 1);
+  }
+  return ranges;
+}
+
+export function inRanges(
+  d: { start?: number; end?: number },
+  ranges: Array<[number, number]>,
+): boolean {
+  if (d.start === undefined || d.end === undefined) return false;
+  return ranges.some(([a, b]) => d.start! < b && a < d.end!);
+}
+
+export function extractReplyFromText(reply: string): Omit<Item, "id">[] {
+  const out = extractNumberedReply(reply);
+  const seen = new Set(out.map((d) => `${d.topic}:${d.start}:${d.end}`));
+  const questionRanges = numberedQuestionRanges(reply);
   for (const d of fallbackExtract(reply)) {
+    if (inRanges(d, questionRanges)) continue;
     const key = `${d.topic}:${d.start}:${d.end}`;
     const alreadyTopic = out.some((x) => x.topic === d.topic && x.start! <= d.end! && d.start! <= x.end!);
     if (!seen.has(key) && !alreadyTopic) {

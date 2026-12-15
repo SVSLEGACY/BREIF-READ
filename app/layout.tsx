@@ -1,8 +1,17 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 
-const inter = Inter({ subsets: ["latin"], weight: ["400", "500", "600", "700", "800"], display: "swap" });
+// Self-hosted (SIL OFL): Atkinson Hyperlegible for reading, Bricolage Grotesque for headings.
+const body = localFont({
+  src: [
+    { path: "./fonts/Atkinson-400.woff2", weight: "400", style: "normal" },
+    { path: "./fonts/Atkinson-700.woff2", weight: "700", style: "normal" },
+  ],
+  variable: "--font-body",
+  display: "swap",
+});
+const display = localFont({ src: "./fonts/Bricolage-Variable.woff2", weight: "200 800", variable: "--font-display", display: "swap" });
 
 export const metadata: Metadata = {
   title: "BriefReady: turn a vague request into a clear brief",
@@ -17,7 +26,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" suppressHydrationWarning>
       <head><script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} /></head>
-      <body className={inter.className}>{children}</body>
+      <body className={`${body.variable} ${display.variable} font-sans`}>{children}</body>
     </html>
   );
 }

@@ -1,7 +1,7 @@
 import { mergeVagueWords, verifyItems, type Draft, type ModelCaller } from "./analyse";
 import { computeFlags } from "./contradictions";
 import { callGemini, ModelUnavailable } from "./gemini";
-import { extractReplyFromText } from "./rules";
+import { extractNumberedReply, extractReplyFromText, inRanges, numberedQuestionRanges } from "./rules";
 import { computeScore } from "./score";
 import { CHECKLISTS, TOPIC_INFO } from "./topics";
 import type { Analysis, Item, Topic } from "./types";
@@ -22,10 +22,20 @@ export async function mergeReply(
   let dropped = 0;
   let notice: string | undefined;
 
+  // Our own question text, echoed back in a strict numbered reply, is not client wording.
+  const questionRanges = numberedQuestionRanges(reply);
+  // The strict numbered lines are read by code first: they are exact, need no model,
+  // and must not be lost when the model returns nothing for them.
+  const numbered = extractNumberedReply(reply);
+  const numberedTopics = new Set<Topic>(numbered.map((d) => d.topic));
+
   try {
     const out = await callModel(reply, base.projectType, "reply");
     const v = verifyItems(reply, out.items, "reply");
-    drafts = v.kept;
+    drafts = [
+      ...numbered,
+      ...v.kept.filter((d) => !inRanges(d, questionRanges) && !(d.label === "confirmed" && numberedTopics.has(d.topic))),
+    ];
     dropped = v.dropped;
   } catch (e) {
     const noKey = e instanceof ModelUnavailable && e.reason === "no_key";
@@ -35,7 +45,7 @@ export async function mergeReply(
     drafts = extractReplyFromText(reply);
   }
   // Vague words in the reply are still vague.
-  mergeVagueWords(reply, drafts, "reply");
+  mergeVagueWords(reply, drafts, "reply", questionRanges);
 
   const replyItems: Item[] = drafts
     .filter((d) => d.start !== undefined)
@@ -70,7 +80,7 @@ export async function mergeReply(
         : `${name}: noted "${q}" (client reply).`,
     );
   }
-  if (!replyItems.length) changes.push("No answers were found in the reply.");
+  if (!answered.size) changes.push("No answers were found in the reply.");
 
   const questions = base.questions.filter((q) => !(q.topic && answered.has(q.topic)));
   const flags = computeFlags(`${request}\n${reply}`, items);

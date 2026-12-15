@@ -104,7 +104,7 @@ export default function HighlightedText({
               }
             }
           }}
-          className={`cursor-pointer rounded-sm ${primary.label === "unclear" ? (primary.resolved ? "bg-green-100 text-black dark:bg-green-900/60 dark:text-white" : "mark-unclear") : "mark-confirmed"} ${isActive ? "ring-2 ring-black dark:ring-white" : ""}`}
+          className={`cursor-pointer rounded-sm ${primary.label === "unclear" ? (primary.resolved ? "bg-green-100 text-black dark:bg-green-900/60 dark:text-white" : "mark-unclear") : "mark-confirmed"} ${isActive ? "ring-2 ring-ink dark:ring-ink-pale" : ""}`}
         >
           {text.slice(a, b)}
         </mark>
@@ -121,7 +121,7 @@ export default function HighlightedText({
         <div
           role="dialog"
           aria-label="Clarify vague wording"
-          className="mt-3 rounded-lg border-2 border-black bg-[#fafafb] p-3 shadow-md dark:border-white dark:bg-zinc-900"
+          className="mt-3 rounded-lg border border-ink bg-white p-3 shadow-md dark:border-ink-pale dark:bg-zinc-900"
         >
           <div className="mb-1.5 flex items-center justify-between gap-2">
             <span className="tag tag-unclear">
@@ -147,7 +147,7 @@ export default function HighlightedText({
                   onClarify(popoverItem, choice);
                   closePopover(true);
                 }}
-                className="min-h-[44px] w-full rounded-full border border-zinc-400 bg-[#f6f6f7] px-3 py-1 text-left text-xs font-bold hover:border-black dark:border-zinc-600 dark:bg-zinc-950 dark:hover:border-white sm:min-h-0 sm:w-auto sm:text-center"
+                className="min-h-[44px] w-full rounded-full border border-zinc-400 bg-zinc-50 px-3 py-1 text-left text-xs font-bold hover:border-ink dark:border-zinc-600 dark:bg-zinc-950 dark:hover:border-ink-pale sm:min-h-0 sm:w-auto sm:text-center"
               >
                 {choice}
               </button>

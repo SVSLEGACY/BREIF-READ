@@ -19,7 +19,7 @@ export default function ExportPanel({
     <section className="card print:hidden" aria-label="Export">
       <h2 className="mb-2 text-sm font-extrabold">Share it</h2>
       <div className="flex flex-wrap gap-2">
-        <CopyButton label="Copy scope summary" getText={getScope} />
+        <CopyButton label="Copy scope summary" ghost getText={getScope} />
       </div>
       <details className="mt-3">
         <summary className="cursor-pointer text-xs font-bold">More options</summary>

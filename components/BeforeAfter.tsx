@@ -32,7 +32,7 @@ export default function BeforeAfter({
               type="button"
               aria-pressed={active}
               onClick={() => onToneChange(t.id)}
-              className={`min-h-[44px] flex-1 rounded-full border px-2.5 py-0.5 text-[11px] sm:min-h-0 sm:flex-none ${active ? "border-black bg-black font-bold text-white dark:border-white dark:bg-white dark:text-black" : "border-zinc-400 bg-[#f6f6f7] font-medium text-zinc-500 hover:border-zinc-500 hover:text-zinc-700 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-400 dark:hover:border-zinc-500 dark:hover:text-zinc-200"}`}
+              className={`min-h-[44px] flex-1 rounded-full border px-2.5 py-0.5 text-[11px] sm:min-h-0 sm:flex-none ${active ? "border-ink bg-ink font-bold text-white dark:border-ink-pale dark:bg-ink-pale dark:text-ink" : "border-zinc-400 bg-zinc-50 font-medium text-zinc-500 hover:border-zinc-500 hover:text-zinc-700 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-400 dark:hover:border-zinc-500 dark:hover:text-zinc-200"}`}
             >
               {t.label}
             </button>

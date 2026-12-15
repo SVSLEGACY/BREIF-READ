@@ -160,6 +160,11 @@ function formatShortDate(ts: number): string {
 }
 
 /** Build a polite, strictly verified client summary of changes between two snapshots. */
+/** Field values carry a "(client reply)" suffix; the source tag already says so. */
+export function stripSourceSuffix(v: string | undefined): string {
+  return (v ?? "").replace(/\s*\(client reply\)\s*$/i, "").trim();
+}
+
 export function formatChangeSummary(
   before: BriefSnapshot,
   after: BriefSnapshot,
@@ -170,13 +175,13 @@ export function formatChangeSummary(
   const bullet = tone === "whatsapp" ? "•" : "-";
 
   const addedLines = diff.added.map(
-    (e) => `${bullet} ${e.label}: ${e.after} (${e.source ?? "quote"}${e.addedAfterOriginal ? ", added after original request" : ""})`,
+    (e) => `${bullet} ${e.label}: ${stripSourceSuffix(e.after)} (${e.source ?? "quote"}${e.addedAfterOriginal ? ", added after original request" : ""})`,
   );
   const changedLines = diff.changed.map(
-    (e) => `${bullet} ${e.label}: "${e.before}" -> "${e.after}" (${e.source ?? "quote"})`,
+    (e) => `${bullet} ${e.label}: "${stripSourceSuffix(e.before)}" -> "${stripSourceSuffix(e.after)}" (${e.source ?? "quote"})`,
   );
   const removedLines = diff.removed.map(
-    (e) => `${bullet} ${e.label}: cleared (was "${e.before}")`,
+    (e) => `${bullet} ${e.label}: cleared (was "${stripSourceSuffix(e.before)}")`,
   );
 
   const hasChanges = addedLines.length > 0 || changedLines.length > 0 || removedLines.length > 0;

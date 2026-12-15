@@ -53,7 +53,7 @@ export default function AskClient({
                 checked={includeContext}
                 disabled={openCount === 0}
                 onChange={(e) => setIncludeContext(e.target.checked)}
-                className="h-3.5 w-3.5 accent-black dark:accent-white"
+                className="h-3.5 w-3.5 accent-ink dark:accent-ink-pale"
               />
               <span>Include short context</span>
             </label>
