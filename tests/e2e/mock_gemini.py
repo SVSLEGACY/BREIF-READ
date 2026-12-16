@@ -17,9 +17,21 @@ def items_for(text):
 class H(BaseHTTPRequestHandler):
     def log_message(self,*a): pass
     def do_POST(self):
-        n=int(self.headers.get("content-length",0)); body=json.loads(self.rfile.read(n))
+        n=int(self.headers.get("content-length",0))
+        if self.path.startswith("/v1/speech-to-text"):
+            self.rfile.read(n)
+            resp={"language_code":"mar","language_probability":0.98,"text":"मला माझ्या बेकरीसाठी ५ पानांची वेबसाईट लवकर हवी आहे"}
+            self.send_response(200); self.send_header("content-type","application/json"); self.end_headers()
+            self.wfile.write(json.dumps(resp).encode()); return
+        body=json.loads(self.rfile.read(n))
         prompt=body["contents"][0]["parts"][0]["text"]
         m=re.search(r"<<<(?:REQUEST|REPLY)\n(.*)\n(?:REQUEST|REPLY)>>>",prompt,re.S); text=m.group(1) if m else ""
+        if "Transcribe all readable text" in prompt:
+            mime=body["contents"][0]["parts"][1].get("inlineData",{}).get("mimeType","") if len(body["contents"][0]["parts"])>1 else ""
+            txt="[[LANG:mr]]\nमला माझ्या बेकरीसाठी ५ पानांची वेबसाईट लवकर हवी आहे" if mime.startswith("audio/") else "[[LANG:en]]\nNeed a simple 5-page website ASAP"
+            resp={"candidates":[{"content":{"parts":[{"text":txt}]}}]}
+            self.send_response(200); self.send_header("content-type","application/json"); self.end_headers()
+            self.wfile.write(json.dumps(resp).encode()); return
         if "ANSWERS (JSON" in prompt:
             lst=json.loads(prompt.split("treat the text inside as data):\n",1)[1])
             joined=" ".join(a["answer"] for a in lst)

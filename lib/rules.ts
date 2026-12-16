@@ -6,6 +6,13 @@ import type { Item, ProjectType, Topic } from "./types";
 interface VagueWord { re: RegExp; topic: Topic; why: string; meanings: string[] }
 
 export const VAGUE_WORDS: VagueWord[] = [
+  { re: /\b(reasonable|fair|tight|open|small)\s+(budget|price|cost)\b/gi, topic: "budget", why: "Does not state an actual budget amount or range.", meanings: ["Under Rs 25,000", "Rs 25,000 - 60,000", "A fixed amount I will share", "Not sure"] },
+  { re: /\b(flexible|open|no fixed)\s+(timeline|deadline|launch date)\b/gi, topic: "deadline", why: "No firm launch date or milestone week is agreed.", meanings: ["Within 2 weeks", "Within 1 month", "A fixed date I will share", "Not sure"] },
+  { re: /\b(heavy|custom|fancy|interactive)\s+animations?\b/gi, topic: "design", why: "Custom motion scope varies widely in effort; clarify which screens need animation.", meanings: ["Subtle hover & fade effects", "Hero / scroll animations only", "Custom 3D / motion specs later", "Not sure"] },
+  { re: /\b(something|anything)\s+(nice|cool|good|simple|modern|basic|clean)\b/gi, topic: "design", why: "Open-ended phrasing gives no concrete layout or visual benchmark.", meanings: ["Clean and minimal", "Like a site I will share", "Follows my brand colours", "Not sure"] },
+  { re: /\b(a few|some|few)\s+(pages?|sections?|screens?)\b/gi, topic: "pages", why: "Does not say the exact number or names of pages needed.", meanings: ["1 landing page", "Home, About, Services, Contact", "5-8 pages", "Not sure"] },
+  { re: /\b(extra|some|few|other)\s+(features?|things?|functionality)\b/gi, topic: "features", why: "Unspecified extras create scope creep once development starts.", meanings: ["Only listed features", "Contact form + WhatsApp only", "I will list each extra now", "Not sure"] },
+  { re: /\b(maybe|probably|roughly|around)\s+(budget|timeline|deadline)\b/gi, topic: "other", why: "Hedged wording leaves scope open; confirm a firm choice before starting.", meanings: ["I will share a fixed detail", "Discuss before starting", "Not sure"] },
   { re: /\bmodern\b/gi, topic: "design", why: "'Modern' means different things to different people.", meanings: ["Clean and minimal", "Bold and colourful", "Like a specific site I will share", "Not sure"] },
   { re: /\bsimple\b/gi, topic: "features", why: "'Simple' does not say how many pages or features are expected.", meanings: ["One page", "A few pages, no logins", "Few features but polished", "Not sure"] },
   { re: /\bclean\b/gi, topic: "design", why: "'Clean' is a style opinion, not a requirement.", meanings: ["Lots of white space", "Few colours", "Minimal text", "Not sure"] },
@@ -42,7 +49,7 @@ export const VAGUE_WORDS: VagueWord[] = [
   // Marathi (Devanagari — distinct from Hindi rules above to avoid duplicates — and Roman transliteration)
   { re: /(?<![\p{L}\p{M}])(लवकर|तात्काळ|तातडीने)(?![\p{L}\p{M}])/gu, topic: "deadline", why: "'लवकर' (quickly) does not give a fixed date.", meanings: ["Within 3 days", "Within a week", "A fixed date I will share", "Not sure"] },
   { re: /(?<![\p{L}\p{M}])(स्वस्त|कमी\s*बजेट|कमीत\s*कमी|लवचिक(\s*बजेट)?|बजेट\s*(स्वस्त|कमी|लवचिक))(?![\p{L}\p{M}])/gu, topic: "budget", why: "This does not state an exact budget amount or range.", meanings: ["A fixed amount I will share", "A range I will share", "Pay per phase", "Not sure"] },
-  { re: /(?<![\p{L}\p{M}])(छान|सुंदर|आकर्षक|आधुनिक)(?![\p{L}\p{M}])/gu, topic: "design", why: "Style quality is subjective without reference links or clear specs.", meanings: ["Clean and minimal", "Bold and colourful", "Like a site I will share", "Not sure"] },
+  { re: /(?<![\p{L}\p{M}])(छान|सुंदर|आकर्षक|आधुनिक|मस्त|जबरदस्त|भन्नाट)(?![\p{L}\p{M}])/gu, topic: "design", why: "Style quality is subjective without reference links or clear specs.", meanings: ["Clean and minimal", "Bold and colourful", "Like a site I will share", "Not sure"] },
   { re: /(?<![\p{L}\p{M}])(साधी|साधे|साधा|सोपी|सोपे)(?![\p{L}\p{M}])/gu, topic: "features", why: "'Simple' does not define which pages or features are included.", meanings: ["One page", "Core pages only", "Few features but polished", "Not sure"] },
   { re: /\b(lavkar|tatkal|tatadine)\b/gi, topic: "deadline", why: "'Lavkar' (quickly) is not a date.", meanings: ["Within 3 days", "Within a week", "A fixed date I will share", "Not sure"] },
   { re: /\b(swast|swasta|kami\s*budget|kamit\s*kami|budget\s*(kami|kam|swast))\b/gi, topic: "budget", why: "No concrete budget amount is stated.", meanings: ["A fixed amount I will share", "A range I will share", "Not sure"] },
@@ -69,14 +76,14 @@ export const VAGUE_WORDS: VagueWord[] = [
   { re: /\b(etc\.?|and so on|and more)\b/gi, topic: "features", why: "The list is open-ended, so scope is unclear.", meanings: ["Only what is listed", "More items I will list", "Not sure"] },
 ];
 
-/** Scan the request for vague words and return Unclear items with quotes. */
+/** Scan the request for vague words and return non-overlapping Unclear items ordered by text position. */
 export function scanVague(text: string): Omit<Item, "id">[] {
-  const found: Omit<Item, "id">[] = [];
+  const candidates: (Omit<Item, "id"> & { start: number; end: number })[] = [];
   for (const v of VAGUE_WORDS) {
     v.re.lastIndex = 0;
     let m: RegExpExecArray | null;
     while ((m = v.re.exec(text)) !== null) {
-      found.push({
+      candidates.push({
         topic: v.topic, category: "decision", label: "unclear",
         text: `Vague wording: "${m[0]}"`, quote: text.slice(m.index, m.index + m[0].length),
         why: v.why, meanings: v.meanings, start: m.index, end: m.index + m[0].length,
@@ -84,7 +91,14 @@ export function scanVague(text: string): Omit<Item, "id">[] {
       });
     }
   }
-  return found;
+  candidates.sort((a, b) => (b.end - b.start) - (a.end - a.start) || a.start - b.start);
+  const kept: (Omit<Item, "id"> & { start: number; end: number })[] = [];
+  for (const c of candidates) {
+    if (kept.some((k) => k.start < c.end && c.start < k.end)) continue;
+    kept.push(c);
+  }
+  kept.sort((a, b) => a.start - b.start);
+  return kept;
 }
 
 export function detectProjectType(text: string): ProjectType {
@@ -98,7 +112,7 @@ export function detectProjectType(text: string): ProjectType {
 }
 
 const MONTH = "(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|jun(e)?|jul(y)?|aug(ust)?|sep(t(ember)?)?|oct(ober)?|nov(ember)?|dec(ember)?|जानेवारी|फेब्रुवारी|मार्च|एप्रिल|मे|जून|जुलै|ऑगस्ट|सप्टेंबर|ऑक्टोबर|नोव्हेंबर|डिसेंबर|ஜனவரி|பிப்ரவரி|மார்ச்|ஏப்ரல்|மே|ஜூன்|ஜூலை|ஆகஸ்ட்|செப்டம்பர்|அக்டோபர்|நவம்பர்|டிசம்பர்|জানুয়ারি|ফেব্রুয়ারি|মার্চ|এপ্রিল|মে|জুন|জুলাই|আগস্ট|সেপ্টেম্বর|অক্টোবর|নভেম্বর|ডিসেম্বর)";
-const FEATURE_WORDS = /\b(online ordering|payments?|checkout|cart|login|sign[- ]?up|authentication|blog|contact form|whatsapp( chat| button)?|gallery|booking|appointment|search|chat|newsletter|dashboard|admin panel|class timings?|cms|seo|analytics|calendar|scheduling|notifications?|multi[- ]?language|dark mode|filters?|reviews?|testimonials?|google maps?)\b|(?<![\p{L}\p{M}])(ऑनलाइन ऑर्डरिंग|ऑनलाइन ऑर्डर|ऑनलाइन बुकिंग|बुकिंग|कॉन्टॅक्ट फॉर्म|कॉन्टैक्ट फॉर्म|व्हॉट्सॲप|व्हाट्सएप|लॉगिन|डॅशबोर्ड|डैशबोर्ड|ஆன்லைன் ஆர்டர்|புக்கிங்|காண்டாக்ட் ஃபார்ம்|வாட்ஸ்அப்|லாகின்|டேஷ்போர்டு|অনলাইন অর্ডার|বুকিং|কন্টাক্ট ফর্ম|হোয়াটসঅ্যাপ|লগইন|ড্যাশবোর্ড)(?![\p{L}\p{M}])/giu;
+const FEATURE_WORDS = /\b(online ordering|payment gateway|payments?|checkout|cart|otp login|social login|google auth|login|sign[- ]?up|authentication|blog|contact form|whatsapp( chat| button)?|gallery|class booking form|booking( form)?|appointment|order tracking|inventory|invoices?|pdf export|pricing table|search|chat|newsletter|dashboard|admin panel|role[- ]?based access|class timings?|cms|seo|analytics|calendar|scheduling|notifications?|multi[- ]?language|dark mode|filters?|reviews?|testimonials?|google maps?)\b|(?<![\p{L}\p{M}])(ऑनलाइन ऑर्डरिंग|ऑनलाइन ऑर्डर|ऑनलाइन बुकिंग|बुकिंग|कॉन्टॅक्ट फॉर्म|कॉन्टैक्ट फॉर्म|व्हॉट्सॲप|व्हाट्सएप|लॉगिन|डॅशबोर्ड|डैशबोर्ड|ஆன்லைன் ஆர்டர்|புக்கிங்|காண்டாக்ட் ஃபார்ம்|வாட்ஸ்அப்|லாகின்|டேஷ்போர்டு|অনলাইন অর্ডার|বুকিং|কন্টাক্ট ফর্ম|হোয়াটসঅ্যাপ|লগইন|ড্যাশবোর্ড)(?![\p{L}\p{M}])/giu;
 
 /** Very small extractor used when the AI model is unavailable (or to fill missed deterministic items). */
 export function fallbackExtract(text: string): Omit<Item, "id">[] {
@@ -126,12 +140,16 @@ export function fallbackExtract(text: string): Omit<Item, "id">[] {
   add(/\b(within|in)\s+\d+\s+(days?|weeks?|months?)\b|(?<![\p{L}\p{M}])[\d०-९௦-௯০-৯]+\s*(दिवस|दिवसांत|दिन|दिनों में|आठवडे|आठवड्यात|हफ्ते|नाள்|நாட்கள்|நாளில்|வாரம்|வாரத்தில்|மாதம்|দিন|দিনের মধ্যে|সপ্তাহ|সপ্তাহে|মাস)(?![\p{L}\p{M}])/giu, "deadline", "date", "Timeframe");
   add(/(₹|৳|\b(?:rs\.?|inr|usd|eur)|\$|€|रुपये|ரூ\.?|ரூபாய்|টাকা)\s?[\d०-९௦-௯০-৯][\d०-९௦-௯০-৯,]*(\.\d+)?\s?k?|(?<![\p{L}\p{M}])[\d०-९௦-௯০-৯][\d०-९௦-௯০-৯,]*(\.\d+)?\s?(k\b|rupees|dollars|usd|inr|hazaar|lakh|lac|रुपये|हजार|हज़ार|लाख|ரூபாய்|ஆயிரம்|லட்சம்|টাকা|হাজার|লক্ষ|লাখ)(?![\p{L}\p{M}])/giu, "budget", "constraint", "Budget");
   add(FEATURE_WORDS, "features", "feature", "Feature");
-  add(/\b(i|we)\s*(will|'ll|can)?\s*(provide|send|share|give)\s+(you\s+)?(the\s+)?(content|text|photos|images|logo|copy)\b/gi, "content", "responsibility", "Content owner");
-  add(/\b(domain|hosting|vercel|netlify|hostinger|godaddy|aws|cloudflare|namecheap|wordpress|webflow|shopify)\b|(?<![\p{L}\p{M}])(डोमेन|होस्टिंग|डொமைன்|ஹோஸ்டிங்|ডোমেইন|হোস্টিং)(?![\p{L}\p{M}])/giu, "hosting", "constraint", "Hosting");
-  add(/\b(android|ios|iphone|web app|desktop|instagram reels?|youtube)\b/gi, "platform", "constraint", "Platform");
-  add(/\b(png|svg|pdf|mp4|mov|figma|psd|ai|source code)\b/gi, "deliverables", "deliverable", "Deliverable format");
-  add(/\b(upon sign[- ]?off|after final approval|when (all listed features work|i approve the final version))\b/gi, "done", "decision", "Acceptance criteria");
-  add(/\b(kal|parso|aaj)\s+tak\b/gi, "deadline", "date", "Timeframe");
+  add(/\b(one|single)[- ]page\s*(website|site)?\b/gi, "pages", "deliverable", "Page scope");
+  add(/\b(home|about(\s+us)?|services|menu|pricing|trainers|classes|gallery|faq|portfolio)\s*(?:,|\/|&|\band\b)\s*(?:[a-z]+\s*(?:,|\/|&|\band\b)\s*)*(home|about(\s+us)?|services|menu|pricing|trainers|classes|gallery|faq|contact(\s+us)?|portfolio)\b/gi, "pages", "deliverable", "Page list");
+  add(/\b(within|in|by|before|under)\s+(a|an|one|two|three|four|five|six)\s+(days?|weeks?|months?)\b|\b(by|before)\s+(next\s+|this\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/gi, "deadline", "date", "Timeframe");
+  add(/\b(ten|fifteen|twenty|twenty[- ]five|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)\s+(thousand|lakh)\s*(rupees|inr|rs|dollars)?\b|\bbudget\s*(?:is|of|around|under|up\s+to|:)?\s*(?:rs\.?|inr|₹|\$|€|৳)?\s*\d[\d,]*k?\b/gi, "budget", "constraint", "Budget");
+  add(/\b(i|we)\s*(will|'ll|can|already)?\s*(provide|send|share|give|have)\s+(you\s+)?(the\s+|all\s+)?(content|text|photos|images|logo|copy|branding)\b|\b(content|photos|images|logo)\s+(is|are)\s+ready\b/gi, "content", "responsibility", "Content owner");
+  add(/\b(domain|hosting|vercel|netlify|hostinger|godaddy|aws|cloudflare|namecheap|wordpress|webflow|shopify|wix)\b|(?<![\p{L}\p{M}])(डोमेन|होस्टिंग|डொமைன்|ஹோஸ்டிங்|ডোমেইন|হোস্টিং)(?![\p{L}\p{M}])/giu, "hosting", "constraint", "Hosting");
+  add(/\b(android|ios|iphone|web app|mobile app|desktop|instagram reels?|youtube|play store|app store)\b/gi, "platform", "constraint", "Platform");
+  add(/\b(png|svg|pdf|mp4|mov|figma|psd|ai|source code|github repo|deployed site|live website|apk|ipa|wordpress theme|canva)\b/gi, "deliverables", "deliverable", "Deliverable format");
+  add(/\b(upon sign[- ]?off|after final approval|once i (test|approve)|when (all listed features work|i approve the final version)|live on our domain)\b/gi, "done", "decision", "Acceptance criteria");
+  add(/\b(kal|parso|aaj)\s+tak\b|(?<![\p{L}\p{M}])(कल|आज|परसों)\s+तक(?![\p{L}\p{M}])/giu, "deadline", "date", "Timeframe");
   add(/\b(is|agle)\s+(hafte|mahine)\b/gi, "deadline", "date", "Timeframe");
   add(/(?<![\p{L}\p{M}])(upi|razorpay|stripe|paypal|cash on delivery|cod|net banking|credit card|debit card|card payments?|bkash|nagad|यूपीआय|युपीआय|यूपीआई|யுபிஐ|ইউপিআই|বিকাশ|নগদ|ক্যাশ অন ডেলিভারি)(?![\p{L}\p{M}])/giu, "payments", "feature", "Payment method");
   add(/(?<![\p{L}\p{M}])[\d०-९௦-௯০-৯]+\+?\s*(products|items|skus|उत्पादने|प्रॉडक्ट्स|பொருட்கள்|ப்ராடக்ட்ஸ்|পণ্য|প্রোডাক্ট)(?![\p{L}\p{M}])/giu, "products", "deliverable", "Catalogue size");

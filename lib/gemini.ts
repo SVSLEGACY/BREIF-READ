@@ -56,7 +56,7 @@ async function callGeminiRawOnce(
   const timer = setTimeout(() => ctrl.abort(), opts?.timeoutMs ?? 25000);
   try {
     const generationConfig: Record<string, unknown> = {
-      temperature: 0.1,
+      temperature: 0,
       responseMimeType,
     };
     if (opts?.maxOutputTokens) generationConfig.maxOutputTokens = opts.maxOutputTokens;
@@ -162,9 +162,9 @@ const EXTRACT_MEDIA_PROMPT = `Transcribe all readable text, spoken speech (for v
 Rules:
 - First line MUST be strictly: [[LANG:<code>]] using the primary ISO 639-1 language code of the content (e.g. en, hi, mr, ta, bn, te, gu, or und if unknown).
 - Starting on the second line, output ONLY the extracted/transcribed text itself — no commentary, no translation, no markdown code blocks, no intro like "Here is the text:".
-- For voice notes / audio or text in English, Hindi/Hinglish, Marathi, Tamil, Bengali, or other languages: ALWAYS transcribe in the original language and original script (NEVER translate into English).
-- For mobile chat screenshots, skip phone status-bar chrome (battery %, signal, clock, "Type a message", read-receipt ticks) and keep the message text in natural reading order.
-- Keep exact wording, numbers, dates, currency symbols, URLs, and native script phrases verbatim — do NOT summarize or rewrite vague words.
+- For voice notes / audio: omit non-speech sound descriptions (like [clears throat], [laughter], [noise]), preserve mixed code-switching naturally (do NOT translate Hinglish/Marathi/Tamil/Bengali into English), keep spoken numbers, prices, currencies, dates, and page counts accurate (e.g. "25,000", "5 pages", "Rs 15,000"), and punctuate clean sentence boundaries.
+- For mobile chat screenshots, skip phone status-bar chrome (battery %, signal, clock, "Type a message", read-receipt ticks) and keep distinct chat bubbles/lines in natural reading order.
+- Keep exact wording, URLs, vague adjectives ("ASAP", "modern", "simple", "flexible"), and native script phrases verbatim — do NOT summarize or soften vague words.
 - If the file is longer than 4,500 characters, stop cleanly around 4,500 characters.
 - Only if the file is completely blank, silent, or illegible, output on line 2: [[EMPTY]]`;
 

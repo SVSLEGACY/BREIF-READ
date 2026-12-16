@@ -11,6 +11,7 @@ import StatusIcon from "@/components/StatusIcon";
 import StickyStatusBar from "@/components/StickyStatusBar";
 import Stepper, { type Step } from "@/components/Stepper";
 import ThemeToggle from "@/components/ThemeToggle";
+import VoiceWaveIcon from "@/components/VoiceWaveIcon";
 import FlagsPanel from "@/components/FlagsPanel";
 import HighlightedText from "@/components/HighlightedText";
 import QuestionsPanel from "@/components/QuestionsPanel";
@@ -50,6 +51,57 @@ async function readJson<T>(res: Response): Promise<T & { error?: string }> {
   }
 }
 
+type SpeechRecognitionAlternativeLike = { transcript?: string; confidence?: number };
+type SpeechRecognitionEventLike = {
+  results: ArrayLike<{
+    isFinal: boolean;
+    length?: number;
+    [index: number]: SpeechRecognitionAlternativeLike | undefined;
+  }>;
+};
+
+type SpeechRecognitionLike = {
+  continuous: boolean;
+  interimResults: boolean;
+  maxAlternatives?: number;
+  lang: string;
+  onresult: ((ev: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((ev: { error?: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+};
+
+function mergeSpokenSegments(prev: string, next: string): string {
+  const a = prev.trim();
+  const b = next.trim();
+  if (!a) return b;
+  if (!b) return a;
+  const wa = a.split(/\s+/);
+  const wb = b.split(/\s+/);
+  const maxOverlap = Math.min(4, wa.length, wb.length);
+  for (let n = maxOverlap; n >= 1; n -= 1) {
+    const tail = wa.slice(-n).join(" ").toLowerCase();
+    const head = wb.slice(0, n).join(" ").toLowerCase();
+    if (tail === head) {
+      return [...wa, ...wb.slice(n)].join(" ");
+    }
+  }
+  return `${a} ${b}`;
+}
+
+function cleanLiveText(s: string): string {
+  return s.replace(/[ \t]{2,}/g, " ").replace(/\s+([,.;!?])/g, "$1").trim();
+}
+
+function getSpeechRecognitionCtor(): (new () => SpeechRecognitionLike) | null {
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as Record<string, unknown>;
+  const ctor = w.SpeechRecognition ?? w.webkitSpeechRecognition;
+  return typeof ctor === "function" ? (ctor as new () => SpeechRecognitionLike) : null;
+}
+
 export default function Home() {
   const [text, setText] = useState("");
   const [type, setType] = useState<ProjectType | "auto">("auto");
@@ -70,7 +122,21 @@ export default function Home() {
   const [detectedLang, setDetectedLang] = useState<{ code: string; name: string } | null>(null);
   const [outputLang, setOutputLang] = useState<AppLang>("en");
   const [draggingFile, setDraggingFile] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [recordingSec, setRecordingSec] = useState(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const recordChunksRef = useRef<Blob[]>([]);
+  const recordCancelRef = useRef(false);
+  const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const requestTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const speechRecRef = useRef<SpeechRecognitionLike | null>(null);
+  const recordingActiveRef = useRef(false);
+  const preRecordTextRef = useRef("");
+  const committedDictationRef = useRef("");
+  const lastTurnFinalRef = useRef("");
+  const liveDictatedRef = useRef("");
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [history, setHistory] = useState<DraftSnapshot[]>([]);
   const [snapshots, setSnapshots] = useState<BriefSnapshot[]>([]);
@@ -211,7 +277,225 @@ export default function Home() {
     setShowFlags(false);
   }
 
+  function stopLiveSpeechRecognition(abort = false) {
+    const sr = speechRecRef.current;
+    speechRecRef.current = null;
+    if (!sr) return;
+    sr.onresult = null;
+    sr.onerror = null;
+    sr.onend = null;
+    try {
+      if (abort) sr.abort();
+      else sr.stop();
+    } catch {
+      // Ignore browser speech stop race
+    }
+  }
+
+  function startLiveSpeechRecognition() {
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor) return;
+    stopLiveSpeechRecognition(true);
+    try {
+      const sr = new Ctor();
+      sr.continuous = true;
+      sr.interimResults = true;
+      sr.maxAlternatives = 3;
+      const langLocale: Record<AppLang, string> = {
+        en: typeof navigator !== "undefined" && navigator.language ? navigator.language : "en-IN",
+        hi: "hi-IN",
+        mr: "mr-IN",
+        ta: "ta-IN",
+        bn: "bn-IN",
+      };
+      sr.lang = langLocale[outputLang] ?? "en-IN";
+      sr.onresult = (ev) => {
+        if (!recordingActiveRef.current) return;
+        const finalParts: string[] = [];
+        const interimParts: string[] = [];
+        for (let i = 0; i < ev.results.length; i += 1) {
+          const item = ev.results[i];
+          if (!item) continue;
+          let best = item[0]?.transcript ?? "";
+          let bestConf = typeof item[0]?.confidence === "number" ? item[0].confidence : -1;
+          const altLen = typeof item.length === "number" ? item.length : 1;
+          for (let j = 1; j < altLen; j += 1) {
+            const alt = item[j];
+            if (alt?.transcript && typeof alt.confidence === "number" && alt.confidence > bestConf) {
+              best = alt.transcript;
+              bestConf = alt.confidence;
+            }
+          }
+          const cleanChunk = best.trim();
+          if (!cleanChunk) continue;
+          if (item.isFinal) finalParts.push(cleanChunk);
+          else interimParts.push(cleanChunk);
+        }
+        lastTurnFinalRef.current = cleanLiveText(finalParts.join(" "));
+        const turnMerged = mergeSpokenSegments(lastTurnFinalRef.current, cleanLiveText(interimParts.join(" ")));
+        const spoken = mergeSpokenSegments(committedDictationRef.current, turnMerged);
+        liveDictatedRef.current = spoken;
+        const prefix = preRecordTextRef.current;
+        const combined = (prefix && spoken ? `${prefix}\n${spoken}` : spoken || prefix).slice(0, 4000);
+        setText(combined);
+        requestAnimationFrame(() => {
+          const ta = requestTextareaRef.current;
+          if (ta) ta.scrollTop = ta.scrollHeight;
+        });
+      };
+      sr.onerror = (ev) => {
+        if (ev?.error === "not-allowed" || ev?.error === "service-not-allowed") {
+          stopLiveSpeechRecognition(true);
+        }
+      };
+      sr.onend = () => {
+        if (!recordingActiveRef.current) return;
+        if (lastTurnFinalRef.current) {
+          committedDictationRef.current = mergeSpokenSegments(committedDictationRef.current, lastTurnFinalRef.current);
+          lastTurnFinalRef.current = "";
+        }
+        startLiveSpeechRecognition();
+      };
+      speechRecRef.current = sr;
+      sr.start();
+    } catch {
+      // Live browser speech preview is optional; MediaRecorder + server STT remain active
+    }
+  }
+
+  function cleanupRecorder() {
+    recordingActiveRef.current = false;
+    stopLiveSpeechRecognition(true);
+    if (recordTimerRef.current) {
+      clearInterval(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+    mediaStreamRef.current?.getTracks().forEach((tr) => tr.stop());
+    mediaStreamRef.current = null;
+    mediaRecorderRef.current = null;
+    setRecording(false);
+    setRecordingSec(0);
+  }
+
+  function stopVoiceRecording(cancel = false) {
+    recordingActiveRef.current = false;
+    stopLiveSpeechRecognition(cancel);
+    recordCancelRef.current = cancel;
+    if (cancel) {
+      setText(preRecordTextRef.current);
+      liveDictatedRef.current = "";
+    }
+    const rec = mediaRecorderRef.current;
+    if (rec && rec.state !== "inactive") {
+      try {
+        rec.stop();
+        return;
+      } catch {
+        // Fall through to cleanup
+      }
+    }
+    cleanupRecorder();
+  }
+
+  async function startVoiceRecording() {
+    if (loading || extracting || recording) return;
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setError("Microphone recording is not supported in this browser. Try Chrome/Edge or upload an audio file.");
+      return;
+    }
+    setError("");
+    setFailedAction(null);
+    setExtractNotice("");
+    preRecordTextRef.current = text.trim();
+    committedDictationRef.current = "";
+    lastTurnFinalRef.current = "";
+    liveDictatedRef.current = "";
+    try {
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+            channelCount: 1,
+          },
+        });
+      } catch (constraintErr) {
+        const errName = constraintErr instanceof DOMException ? constraintErr.name : "";
+        if (errName === "OverconstrainedError" || errName === "TypeError") {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        } else {
+          throw constraintErr;
+        }
+      }
+      const candidates = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus", "audio/ogg"];
+      const pickedMime =
+        typeof MediaRecorder.isTypeSupported === "function"
+          ? candidates.find((m) => MediaRecorder.isTypeSupported(m)) ?? ""
+          : "";
+      let recorder: MediaRecorder;
+      try {
+        recorder = pickedMime
+          ? new MediaRecorder(stream, { mimeType: pickedMime, audioBitsPerSecond: 64000 })
+          : new MediaRecorder(stream, { audioBitsPerSecond: 64000 });
+      } catch {
+        recorder = pickedMime ? new MediaRecorder(stream, { mimeType: pickedMime }) : new MediaRecorder(stream);
+      }
+      recordChunksRef.current = [];
+      recordCancelRef.current = false;
+      mediaStreamRef.current = stream;
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) recordChunksRef.current.push(ev.data);
+      };
+      recorder.onstop = () => {
+        const cancelled = recordCancelRef.current;
+        const liveText = liveDictatedRef.current.trim();
+        const basePrefix = preRecordTextRef.current;
+        const rawMime = recorder.mimeType || pickedMime || "audio/webm";
+        const cleanMime = rawMime.split(";")[0].trim() || "audio/webm";
+        const ext = cleanMime.includes("mp4") ? "m4a" : cleanMime.includes("ogg") ? "ogg" : "webm";
+        const chunks = [...recordChunksRef.current];
+        recordChunksRef.current = [];
+        cleanupRecorder();
+        if (cancelled) return;
+        const blob = new Blob(chunks, { type: cleanMime });
+        if (blob.size === 0) {
+          if (!liveText) setError("No audio was captured. Speak clearly and try again.");
+          return;
+        }
+        const recordedFile = new File([blob], `voice-note.${ext}`, { type: cleanMime });
+        void extractFromFile(recordedFile, { keepLiveText: liveText, preRecordPrefix: basePrefix });
+      };
+
+      recordingActiveRef.current = true;
+      recorder.start(250);
+      setRecording(true);
+      setRecordingSec(0);
+      startLiveSpeechRecognition();
+      let secs = 0;
+      recordTimerRef.current = setInterval(() => {
+        secs += 1;
+        setRecordingSec(secs);
+        if (secs >= 90) stopVoiceRecording(false);
+      }, 1000);
+    } catch (e) {
+      cleanupRecorder();
+      const name = e instanceof DOMException ? e.name : "";
+      if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+        setError("Microphone access was blocked. Allow microphone permission in your browser or upload an audio file.");
+      } else if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+        setError("No microphone was detected on this device. You can still upload a voice note file.");
+      } else {
+        setError(e instanceof Error ? e.message : "Could not start microphone recording.");
+      }
+    }
+  }
+
   function startFresh() {
+    stopVoiceRecording(true);
     setSessionId(null);
     setSnapshots([]);
     setSnapshotFeedback("");
@@ -262,7 +546,7 @@ export default function Home() {
     }
   }
 
-  async function extractFromFile(rawFile: File) {
+  async function extractFromFile(rawFile: File, voiceCtx?: { keepLiveText?: string; preRecordPrefix?: string }) {
     lastUploadRef.current = rawFile;
     setError("");
     setFailedAction(null);
@@ -298,16 +582,27 @@ export default function Home() {
       const res = await fetch("/api/extract", { method: "POST", body: form });
       const data = await readJson<{ text: string; truncated?: boolean; sourceNote?: string; language?: string; languageName?: string }>(res);
       if (!res.ok) throw new Error(data.error || "Could not read that file.");
-      setText(data.text);
+      const prefix = voiceCtx?.preRecordPrefix?.trim() ?? "";
+      const finalText = (prefix ? `${prefix}\n${data.text}` : data.text).slice(0, 4000);
+      setText(finalText);
       if (data.language && data.language !== "und") {
         setDetectedLang({ code: data.language, name: data.languageName || data.language.toUpperCase() });
       }
       const noteBits = [data.sourceNote || file.name];
-      if (data.truncated) noteBits.push("trimmed to 4,000 characters");
+      if (data.truncated || finalText.length >= 4000) noteBits.push("trimmed to 4,000 characters");
       setExtractNotice(`Extracted from ${noteBits.join(" — ")}. Review below, then click Analyse request.`);
     } catch (e) {
-      setFailedAction("extract");
-      setError(e instanceof Error ? e.message : "Could not read that file.");
+      if (voiceCtx?.keepLiveText) {
+        const prefix = voiceCtx.preRecordPrefix?.trim() ?? "";
+        const preserved = (prefix ? `${prefix}\n${voiceCtx.keepLiveText}` : voiceCtx.keepLiveText).slice(0, 4000);
+        setText(preserved);
+        const fallbackLang = detectScriptLanguage(voiceCtx.keepLiveText);
+        if (fallbackLang.code !== "en") setDetectedLang({ code: fallbackLang.code, name: fallbackLang.label });
+        setExtractNotice("Kept your live voice transcription. Review below, then click Analyse request.");
+      } else {
+        setFailedAction("extract");
+        setError(e instanceof Error ? e.message : "Could not read that file.");
+      }
     } finally {
       clearTimeout(t1);
       setExtracting(false);
@@ -315,6 +610,10 @@ export default function Home() {
   }
 
   function restoreDraft(entry: DraftSnapshot) {
+    stopVoiceRecording(true);
+    setDetectedLang(null);
+    setUndoStack([]);
+    setRedoStack([]);
     setSessionId(entry.id);
     setText(entry.text ?? "");
     setType(entry.type ?? "auto");
@@ -695,11 +994,12 @@ export default function Home() {
     return () => {
       window.removeEventListener("briefready:toast", onToast);
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      cleanupRecorder();
     };
   }, []);
 
   runRef.current = () => {
-    if (text.trim().length >= 5 && !loading && !extracting) {
+    if (text.trim().length >= 5 && !loading && !extracting && !recording) {
       void run();
     }
   };
@@ -821,11 +1121,7 @@ export default function Home() {
       )}
       <header className="glass-nav mb-2.5 flex flex-wrap items-center justify-between gap-3 px-4 py-2 print:mb-2 print:border-0 print:px-0 print:py-0">
         <div className="flex flex-wrap items-baseline gap-x-3">
-          {!(threePane && analysis) && step === 1 ? (
-            <span className="font-display text-lg font-extrabold tracking-tight sm:text-xl">BriefReady</span>
-          ) : (
-            <h1 className="text-2xl font-extrabold leading-tight tracking-tight sm:text-3xl">BriefReady</h1>
-          )}
+          <h1 className="text-2xl font-extrabold leading-tight tracking-tight sm:text-3xl">BriefReady</h1>
           <p className="muted hidden text-xs sm:inline sm:text-sm print:hidden">Turn a vague client request into a clear brief.</p>
           <p className="hidden text-sm print:block">Project brief (draft). Fields marked &ldquo;To be confirmed&rdquo; were not stated in the request.</p>
         </div>
@@ -836,15 +1132,6 @@ export default function Home() {
           <ThemeToggle />
         </div>
       </header>
-
-      {!(threePane && analysis) && step === 1 && (
-        <section aria-label="Overview" className="mb-2.5 px-1 pt-0.5 text-center sm:mb-3 print:hidden">
-          <h1 className="text-2xl font-extrabold leading-tight tracking-tight sm:text-4xl">BriefReady</h1>
-          <p className="muted mx-auto mt-1 max-w-2xl text-sm sm:text-base">
-            Turn messy WhatsApp messages, screenshots, and PDFs into a structured, quote-backed project brief in four steps.
-          </p>
-        </section>
-      )}
 
       <HistoryPanel
         open={historyOpen}
@@ -926,11 +1213,45 @@ export default function Home() {
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                disabled={loading || extracting}
+                disabled={loading || extracting || recording}
                 className="btn-ghost btn-sm"
               >
                 {extracting ? "Reading file..." : "Upload screenshot / PDF"}
               </button>
+              {!recording ? (
+                <button
+                  type="button"
+                  onClick={() => { void startVoiceRecording(); }}
+                  disabled={loading || extracting}
+                  aria-label="Record voice note"
+                  className="btn-ghost btn-sm gap-1.5"
+                >
+                  <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M10 3a2.5 2.5 0 0 0-2.5 2.5v4a2.5 2.5 0 0 0 5 0v-4A2.5 2.5 0 0 0 10 3Zm-5 6.5a5 5 0 0 0 10 0M10 14.5v2.5m-2.5 0h5" />
+                  </svg>
+                  <span>Record voice</span>
+                </button>
+              ) : (
+                <div className="flex items-center gap-1.5" role="status" aria-live="polite">
+                  <button
+                    type="button"
+                    onClick={() => stopVoiceRecording(false)}
+                    aria-label="Stop and transcribe voice note"
+                    className="btn-voice-stop gap-1.5"
+                  >
+                    <VoiceWaveIcon className="h-4 w-4 shrink-0 [&_path]:!stroke-current" />
+                    <span>Stop ({Math.floor(recordingSec / 60)}:{String(recordingSec % 60).padStart(2, "0")})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => stopVoiceRecording(true)}
+                    aria-label="Cancel voice recording"
+                    className="btn-ghost btn-sm"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
             </div>
           </div>
           <div
@@ -945,6 +1266,7 @@ export default function Home() {
             className={`relative rounded-xl ${draggingFile ? "ring-2 ring-ink dark:ring-ink-pale" : ""}`}
           >
             <textarea
+              ref={requestTextareaRef}
               id="request"
               value={text}
               onChange={(e) => {
@@ -961,7 +1283,7 @@ export default function Home() {
                 }
               }}
               onKeyDown={(e) => {
-                if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "Enter" || e.code === "Enter" || e.key === "NumpadEnter") && text.trim().length >= 5 && !loading && !extracting) {
+                if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "Enter" || e.code === "Enter" || e.key === "NumpadEnter") && text.trim().length >= 5 && !loading && !extracting && !recording) {
                   e.preventDefault();
                   void run();
                 }
@@ -969,20 +1291,38 @@ export default function Home() {
               readOnly={loading || extracting}
               rows={6}
               maxLength={4000}
-              placeholder="Paste text here, or drop a WhatsApp screenshot, PDF, or voice note. Example: Hi, need a modern website for my bakery, simple, with online ordering. Want it ASAP. Budget is flexible."
-              className="field prompt-glow min-h-[160px] resize-none !rounded-xl lg:min-h-[195px]"
+              placeholder={
+                recording
+                  ? "Listening — speak naturally, your words will appear and update here live..."
+                  : "Paste text here, or drop a WhatsApp screenshot, PDF, or record a voice note. Example: Hi, need a modern website for my bakery, simple, with online ordering. Want it ASAP. Budget is flexible."
+              }
+              className={`field prompt-glow min-h-[160px] resize-none !rounded-xl lg:min-h-[195px] ${recording ? "ring-2 ring-red-500/45 dark:ring-red-400/45" : ""}`}
             />
-            {(extracting || loading) && (
-              <LoadingAnimation
-                stageIndex={progressStage}
-                title={extracting ? "Reading uploaded file..." : "Analysing request with Gemini..."}
-                subtitle={
-                  extracting
-                    ? "Extracting text from your screenshot, PDF, or audio note (up to 60s for large PDFs)."
-                    : "Checking confirmed details, vague wording, conflicts, and clarity score."
-                }
-              />
-            )}
+            {(extracting || loading) && (() => {
+              const isAudio =
+                extracting &&
+                (Boolean(lastUploadRef.current?.type.startsWith("audio/")) ||
+                  /\.(mp3|wav|ogg|m4a|aac|webm)$/i.test(lastUploadRef.current?.name ?? ""));
+              return (
+                <LoadingAnimation
+                  stageIndex={progressStage}
+                  title={
+                    extracting
+                      ? isAudio
+                        ? "Polishing voice transcript..."
+                        : "Reading uploaded file..."
+                      : "Analysing request with Gemini..."
+                  }
+                  subtitle={
+                    extracting
+                      ? isAudio
+                        ? "Refining punctuation, numbers, and original-language script with speech recognition."
+                        : "Extracting text from your screenshot, PDF, or audio note (up to 60s for large PDFs)."
+                      : "Checking confirmed details, vague wording, conflicts, and clarity score."
+                  }
+                />
+              );
+            })()}
           </div>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -993,8 +1333,8 @@ export default function Home() {
               </select>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <button type="button" onClick={loadSample} disabled={loading || extracting} className="btn-ghost">Try a sample request</button>
-              <button type="button" onClick={run} disabled={loading || extracting || text.trim().length < 5} className="btn">
+              <button type="button" onClick={loadSample} disabled={loading || extracting || recording} className="btn-ghost">Try a sample request</button>
+              <button type="button" onClick={run} disabled={loading || extracting || recording || text.trim().length < 5} className="btn">
                 {loading ? "Analysing..." : "Analyse request"}
               </button>
             </div>
@@ -1042,7 +1382,7 @@ export default function Home() {
             </div>
           )}
           <p className="muted mt-1.5 hidden text-xs sm:block">Tip: Press Ctrl+Enter to analyse quickly.</p>
-          {extractNotice && <p role="status" aria-live="polite" className="notice mt-2 bg-green-50 text-xs text-green-800 dark:bg-green-950 dark:text-green-300">{extractNotice}</p>}
+          {extractNotice && <p role="status" aria-live="polite" className="mt-2 text-xs font-bold text-zinc-900 dark:text-zinc-100">{extractNotice}</p>}
           {error && (
             <div role="alert" className="notice mt-2 flex flex-wrap items-center justify-between gap-2 bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300">
               <span>{error}</span>
@@ -1075,12 +1415,23 @@ export default function Home() {
           <article className="glass-feature">
             <div className="mb-2 inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/60 bg-white/70 text-ink dark:border-white/20 dark:bg-white/10 dark:text-ink-pale">
               <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M10 3a2.5 2.5 0 0 0-2.5 2.5v4a2.5 2.5 0 0 0 5 0v-4A2.5 2.5 0 0 0 10 3Zm-5 6.5a5 5 0 0 0 10 0M10 14.5v2.5m-2.5 0h5" />
+              </svg>
+            </div>
+            <h2 className="text-[15px] font-extrabold">Live voice-to-text dictation</h2>
+            <p className="muted mt-1 text-[13.5px] leading-relaxed">
+              Speak into your mic to watch words appear and refine live, then polish punctuation, numbers, and script via ElevenLabs Scribe + Gemini.
+            </p>
+          </article>
+          <article className="glass-feature">
+            <div className="mb-2 inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/60 bg-white/70 text-ink dark:border-white/20 dark:bg-white/10 dark:text-ink-pale">
+              <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M3.5 5.5h7M7 3.5v2m-2 0c.3 2.5 1.8 4.7 4 6m-1.8-6c-.4 2.4-1.8 4.6-3.7 6m6.5 4 2.5-6.5L15 15.5m-4.2-2h3.4" />
               </svg>
             </div>
-            <h2 className="text-[15px] font-extrabold">Multi-language support</h2>
+            <h2 className="text-[15px] font-extrabold">5-language intelligence</h2>
             <p className="muted mt-1 text-[13.5px] leading-relaxed">
-              Understands English, Hindi/Hinglish, Marathi, Tamil, and Bengali (native script or Romanized) with one-tap full UI switching.
+              Detects English, Hindi/Hinglish, Marathi, Tamil, and Bengali (native script or Romanized) with one-tap localized questions and briefs.
             </p>
           </article>
           <article className="glass-feature">
@@ -1091,7 +1442,7 @@ export default function Home() {
             </div>
             <h2 className="text-[15px] font-extrabold">Word-for-word verification</h2>
             <p className="muted mt-1 text-[13.5px] leading-relaxed">
-              Every confirmed detail, vague flag, and conflict warning quotes the client&rsquo;s exact words. Unverified AI output is dropped.
+              Every confirmed detail, vague highlight, and conflict warning quotes the client&rsquo;s exact words. Unverified AI output is dropped.
             </p>
           </article>
           <article className="glass-feature">
@@ -1100,9 +1451,9 @@ export default function Home() {
                 <path strokeLinecap="round" strokeLinejoin="round" d="M6 3.5h5.5L15 7v9.5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-12a1 1 0 0 1 1-1Zm5 0V7h3.5M7.5 11h5M7.5 14h3.5" />
               </svg>
             </div>
-            <h2 className="text-[15px] font-extrabold">Screenshots, PDFs &amp; voice</h2>
+            <h2 className="text-[15px] font-extrabold">Screenshots, PDFs &amp; audio files</h2>
             <p className="muted mt-1 text-[13.5px] leading-relaxed">
-              Upload WhatsApp chat screenshots, PDF specs, or audio notes to extract text in the original script before building your brief.
+              Drop WhatsApp screenshots, multi-page PDFs, or recorded audio files—BriefReady extracts client requirements verbatim without translating.
             </p>
           </article>
           <article className="glass-feature">
@@ -1113,7 +1464,7 @@ export default function Home() {
             </div>
             <h2 className="text-[15px] font-extrabold">Zero-storage client link</h2>
             <p className="muted mt-1 text-[13.5px] leading-relaxed">
-              Share prioritized questions in a compressed URL fragment. Clients reply on any device with no login or server database.
+              Share prioritized questions in a compressed URL fragment. Clients tap answers on any phone with zero login or server database.
             </p>
           </article>
           <article className="glass-feature">
@@ -1122,20 +1473,9 @@ export default function Home() {
                 <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h12M4 10h8M4 14h6m5-1 2 2 3-3" />
               </svg>
             </div>
-            <h2 className="text-[15px] font-extrabold">Scope-creep diff &amp; exclusions</h2>
+            <h2 className="text-[15px] font-extrabold">Scope-creep diff, tones &amp; exports</h2>
             <p className="muted mt-1 text-[13.5px] leading-relaxed">
-              Track local revision snapshots, spot scope added after the first request, and auto-populate what is excluded until agreed.
-            </p>
-          </article>
-          <article className="glass-feature">
-            <div className="mb-2 inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/60 bg-white/70 text-ink dark:border-white/20 dark:bg-white/10 dark:text-ink-pale">
-              <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 5.5h11a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H8l-3.5 2.5V6.5a1 1 0 0 1 1-1Z" />
-              </svg>
-            </div>
-            <h2 className="text-[15px] font-extrabold">Tones, clarity score &amp; exports</h2>
-            <p className="muted mt-1 text-[13.5px] leading-relaxed">
-              Live clarity % and ready-to-send checks, Standard / WhatsApp / Email message tones, Markdown export, and side-by-side workspace.
+              Track revision snapshots, auto-populate exclusions, check clarity %, and copy Standard, WhatsApp, Email, Markdown, or PDF briefs.
             </p>
           </article>
         </section>

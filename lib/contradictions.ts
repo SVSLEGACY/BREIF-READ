@@ -69,8 +69,9 @@ const SIMPLE = /\b(simple|basic|minimal|small|sadhi|sadhe|sadha|sohoj|shohoj|sad
 const RUSH = /\b(asap|quickly|quick|urgent|urgently|soon|fast|jaldi|jldi|turant|lavkar|seekiram|udane|taratari|immediately)\b|(?<![\p{L}\p{M}])(जल्दी|तुरंत|लवकर|तात्काळ|சீக்கிரம்|உடனே|তাড়াতাড়ি|দ্রুত|জরুরি)(?![\p{L}\p{M}])/iu;
 const CHEAP = /\b(cheap|affordable|low[- ]cost|sasta|sasti|swast|swasta|malivu|sosta)\b|(?<![\p{L}\p{M}])(सस्ता|सस्ती|स्वस्त|मலிவான|மலிவு|সস্তা)(?![\p{L}\p{M}])/iu;
 const ONE_PAGE = /\b(one|single|1)[- ]page\b/i;
-const UNLIMITED = /\bunlimited\b/i;
-const REVISION_WORD = /\b(revisions?|changes?|edits?)\b/i;
+const UNLIMITED = /\b(unlimited|endless)\b|(?<![\p{L}\p{M}])(अमर्याद|अनलिमिटेड)(?![\p{L}\p{M}])/iu;
+const REVISION_WORD = /\b(revisions?|changes?|edits?|iterations?)\b|(?<![\p{L}\p{M}])(टप्पे|राउंड|बदलाव|சுற்று|রাউন্ড)(?![\p{L}\p{M}])/iu;
+const COMPLEX_SCOPE = /\b(mobile app|android app|ios app|e-?commerce|online store|saas|admin panel|payment gateway|multi[- ]?vendor|order tracking)\b/i;
 
 function localizeFlagMsg(lang: AppLang, kind: "simple" | "rush" | "cheap" | "unlimited" | "onePage" | "style" | "dateRush", a: string, b: string | number): string {
   if (lang === "hi") {
@@ -159,9 +160,13 @@ export function computeFlags(text: string, items: Item[], lang: AppLang = "en"):
   }
 
   const cheap = firstMatch(text, CHEAP);
-  if (cheap && (pages >= 6 || feats.length >= 4)) {
-    const detail = pages >= 6 ? `${pages} pages` : `${feats.length} features`;
-    add("warning", localizeFlagMsg(lang, "cheap", cheap, detail), [cheap, ...feats.slice(0, 2)]);
+  const complexMatch = firstMatch(text, COMPLEX_SCOPE);
+  if (cheap && (pages >= 5 || feats.length >= 3 || complexMatch)) {
+    const detail = pages >= 5 ? `${pages} pages` : feats.length >= 3 ? `${feats.length} features` : complexMatch!;
+    add("warning", localizeFlagMsg(lang, "cheap", cheap, detail), [cheap, complexMatch, ...feats.slice(0, 2)]);
+  }
+  if (cheap && rush) {
+    add("warning", localizeFlagMsg(lang, "rush", rush, cheap), [cheap, rush]);
   }
 
   const unlimited = firstMatch(text, UNLIMITED);

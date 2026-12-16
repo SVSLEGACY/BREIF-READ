@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { callElevenLabsStt } from "@/lib/elevenlabs";
 import { callExtractMediaGemini, ModelUnavailable } from "@/lib/gemini";
 import { clientIp, rateLimited } from "@/lib/rateLimit";
 
@@ -17,6 +18,7 @@ const ALLOWED_MIME = new Set([
   "audio/wav",
   "audio/ogg",
   "audio/mp4",
+  "audio/aac",
   "audio/m4a",
   "audio/x-m4a",
   "audio/webm",
@@ -24,7 +26,16 @@ const ALLOWED_MIME = new Set([
 
 function normalizeMime(raw: string, fileName: string): string {
   const m = raw.toLowerCase().split(";")[0].trim();
-  const mapped = m === "image/jpg" ? "image/jpeg" : m === "audio/mp3" ? "audio/mpeg" : (m === "audio/m4a" || m === "audio/x-m4a") ? "audio/mp4" : m;
+  const mapped =
+    m === "image/jpg"
+      ? "image/jpeg"
+      : m === "audio/mp3"
+      ? "audio/mpeg"
+      : m === "audio/x-wav"
+      ? "audio/wav"
+      : m === "audio/m4a" || m === "audio/x-m4a"
+      ? "audio/mp4"
+      : m;
   if (ALLOWED_MIME.has(mapped)) return mapped;
   const ext = fileName.toLowerCase().split(".").pop() ?? "";
   const byExt: Record<string, string> = {
@@ -38,6 +49,7 @@ function normalizeMime(raw: string, fileName: string): string {
     wav: "audio/wav",
     ogg: "audio/ogg",
     m4a: "audio/mp4",
+    aac: "audio/aac",
     webm: "audio/webm",
   };
   return byExt[ext] ?? "";
@@ -75,8 +87,22 @@ export async function POST(req: Request) {
   }
 
   try {
-    const base64 = Buffer.from(await file.arrayBuffer()).toString("base64");
-    const result = await callExtractMediaGemini(mimeType, base64);
+    const audioOrDocBuffer = await file.arrayBuffer();
+    let result: { text: string; sourceNote: string; language: string; languageName: string } | null = null;
+    if (mimeType.startsWith("audio/") && process.env.ELEVENLABS_API_KEY?.trim()) {
+      try {
+        const speechResult = await callElevenLabsStt(audioOrDocBuffer, mimeType, file.name);
+        if (speechResult && speechResult.text.trim()) {
+          result = speechResult;
+        }
+      } catch {
+        // Automatic fallback to Gemini multimodal audio transcription below
+      }
+    }
+    if (!result) {
+      const base64 = Buffer.from(audioOrDocBuffer).toString("base64");
+      result = await callExtractMediaGemini(mimeType, base64);
+    }
     const cleaned = result.text.trim();
     if (!cleaned) {
       return NextResponse.json(

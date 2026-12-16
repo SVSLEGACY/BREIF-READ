@@ -35,13 +35,27 @@ export function verifyItems(
   for (const m of items) {
     const hit = findQuote(text, m.quote);
     if (!hit) { dropped++; continue; }
-    const spanKey = `${m.label}:${m.topic}:${hit.start}:${hit.end}`;
+    let effectiveLabel = m.label;
+    let effectiveWhy = m.why;
+    let effectiveOptions = m.options;
+    if (effectiveLabel === "confirmed") {
+      const trimmedLen = hit.exact.trim().length;
+      const fullVague = trimmedLen > 0
+        ? scanVague(hit.exact).find((v) => v.start !== undefined && v.end !== undefined && (v.end - v.start) / trimmedLen >= 0.85)
+        : undefined;
+      if (fullVague) {
+        effectiveLabel = "unclear";
+        effectiveWhy = effectiveWhy || fullVague.why;
+        effectiveOptions = effectiveOptions?.length ? effectiveOptions : fullVague.meanings;
+      }
+    }
+    const spanKey = `${effectiveLabel}:${m.topic}:${hit.start}:${hit.end}`;
     if (seen.has(spanKey)) continue;
     seen.add(spanKey);
-    const meanings = m.label === "unclear" ? normalizeOptions(m.options, lang) : undefined;
+    const meanings = effectiveLabel === "unclear" ? normalizeOptions(effectiveOptions, lang) : undefined;
     kept.push({
-      topic: m.topic, category: m.category, label: m.label, text: m.text,
-      quote: hit.exact, why: m.why, start: hit.start, end: hit.end, source: "model",
+      topic: m.topic, category: m.category, label: effectiveLabel, text: m.text,
+      quote: hit.exact, why: effectiveWhy, start: hit.start, end: hit.end, source: "model",
       ...(meanings ? { meanings } : {}),
       ...(origin ? { origin } : {}),
     });
@@ -95,22 +109,25 @@ export async function analyse(
     drafts = v.kept;
     dropped = v.dropped;
     if (hint === "auto") projectType = out.projectType !== "other" ? out.projectType : detectProjectType(request);
-    // Supplement deterministic confirmed matches for concrete topics the model missed,
-    // without touching already-covered topics or overlapping spans.
-    const coveredTopics = new Set<Topic>(drafts.map((d) => d.topic));
+    // Supplement deterministic confirmed matches for concrete items the model missed:
+    // multi-item topics allow non-overlapping additions; also recover distinct specific-topic tokens (like payments inside a broad features quote).
+    const MULTI_ITEM_TOPICS = new Set<Topic>(["features", "pages", "payments", "deliverables", "products"]);
+    const confirmedTopics = new Set<Topic>(drafts.filter((d) => d.label === "confirmed").map((d) => d.topic));
+    const seenNormalized = new Set(drafts.map((d) => `${d.topic}:${(d.quote ?? "").trim().toLowerCase()}`));
     for (const d of fallbackExtract(request)) {
-      if (coveredTopics.has(d.topic)) continue;
-      const overlaps = drafts.some(
-        (x) =>
-          x.start !== undefined &&
-          x.end !== undefined &&
-          d.start !== undefined &&
-          d.end !== undefined &&
-          x.start < d.end &&
-          d.start < x.end,
-      );
-      if (overlaps) continue;
-      coveredTopics.add(d.topic);
+      if (!MULTI_ITEM_TOPICS.has(d.topic) && confirmedTopics.has(d.topic)) continue;
+      const normKey = `${d.topic}:${(d.quote ?? "").trim().toLowerCase()}`;
+      if (seenNormalized.has(normKey)) continue;
+      const blockedOverlap = drafts.some((x) => {
+        if (x.start === undefined || x.end === undefined || d.start === undefined || d.end === undefined) return false;
+        if (!(x.start < d.end && d.start < x.end)) return false;
+        // Same topic overlap is always redundant; cross-topic is only allowed when model lumped a much wider multi-clause phrase (>= 2x).
+        if (x.topic === d.topic) return true;
+        return (x.end - x.start) < (d.end - d.start) * 2;
+      });
+      if (blockedOverlap) continue;
+      seenNormalized.add(normKey);
+      if (!MULTI_ITEM_TOPICS.has(d.topic)) confirmedTopics.add(d.topic);
       drafts.push(d);
     }
   } catch (e) {
@@ -154,7 +171,7 @@ export async function analyse(
   const missing = drafts.filter((d) => d.start === undefined);
   const items: Item[] = [...placed, ...missing].map((d, i) => ({ ...d, id: `i${i + 1}` }));
 
-  const questions = buildQuestions(items, unsettled, outputLang);
+  const questions = buildQuestions(items, unsettled, outputLang, projectType);
   const flags = computeFlags(request, items, outputLang);
 
   return {
@@ -168,24 +185,46 @@ const UNCLEAR_COVERS = new Set<Topic>([
   "deadline", "budget", "design", "pages", "features", "revisions", "content", "hosting", "platform", "done", "payments", "deliverables", "products",
 ]);
 
-/** One question per distinct vague word, and one per unsettled topic. Max 10, High first. */
-function buildQuestions(items: Item[], unsettled: Topic[], lang: AppLang = "en"): Question[] {
+const PROJECT_MISSING_OPTIONS: Partial<Record<ProjectType, Partial<Record<Topic, string[]>>>> = {
+  ecommerce: {
+    features: ["Cart + checkout + order alerts", "Product search + filters", "Wishlist + WhatsApp support", "Not sure"],
+  },
+  app: {
+    features: ["User login + profiles", "Dashboard + push notifications", "Payments + admin panel", "Not sure"],
+    deliverables: ["Play Store + App Store builds", "Web app deployed + source code", "APK test build + Figma specs", "Not sure"],
+  },
+  design: {
+    deliverables: ["SVG, PNG & PDF vector pack", "Editable Figma / AI source files", "Brand guidelines + social kit", "Not sure"],
+  },
+  video: {
+    deliverables: ["1080p/4K MP4 (16:9)", "Vertical Reels / Shorts MP4 (9:16)", "Editable project + clean audio", "Not sure"],
+  },
+};
+
+/** One consolidated question per unclear topic and one per unsettled checklist topic. Max 10, High priority & unclear first. */
+function buildQuestions(items: Item[], unsettled: Topic[], lang: AppLang = "en", projectType: ProjectType = "website"): Question[] {
   const questions: Question[] = [];
   const covered = new Set<Topic>();
-  const seen = new Set<string>();
+  const bestUnclearByTopic = new Map<Topic, Item>();
+
   for (const it of items) {
     if (it.label !== "unclear" || !it.quote) continue;
-    const key = it.quote.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const isHigh = it.topic === "deadline" || it.topic === "budget";
+    const prev = bestUnclearByTopic.get(it.topic);
+    // Prefer model item with tailored options, or longer/more specific vague phrase
+    const prevScore = prev ? (prev.source === "model" && prev.meanings?.length ? 200 : 0) + (prev.quote?.length ?? 0) : -1;
+    const curScore = (it.source === "model" && it.meanings?.length ? 200 : 0) + it.quote.length;
+    if (curScore > prevScore) bestUnclearByTopic.set(it.topic, it);
+  }
+
+  for (const it of bestUnclearByTopic.values()) {
+    const isHigh = it.topic === "deadline" || it.topic === "budget" || TOPIC_INFO[it.topic].priority === "High";
     const localizedSpec = lang === "en" ? TOPIC_INFO[it.topic] : TOPIC_QUESTIONS_BY_LANG[lang][it.topic];
     const useModelOptions = it.meanings?.length && (lang === "en" || it.source === "model");
     const options = useModelOptions ? it.meanings : localizedSpec?.options;
     questions.push({
       id: `q${questions.length + 1}`,
       priority: isHigh ? "High" : "Medium",
-      question: formatUnclearQuestion(it.topic, it.quote, lang),
+      question: formatUnclearQuestion(it.topic, it.quote!, lang),
       options,
       itemId: it.id,
       topic: it.topic,
@@ -197,8 +236,22 @@ function buildQuestions(items: Item[], unsettled: Topic[], lang: AppLang = "en")
     const info = TOPIC_INFO[t];
     const localized = lang === "en" ? info : TOPIC_QUESTIONS_BY_LANG[lang][t];
     const it = items.find((x) => x.topic === t && x.label === "missing");
-    questions.push({ id: `q${questions.length + 1}`, priority: info.priority, question: localized.question, options: localized.options, itemId: it?.id, topic: t });
+    const tailoredOptions = lang === "en" ? PROJECT_MISSING_OPTIONS[projectType]?.[t] ?? localized.options : localized.options;
+    questions.push({ id: `q${questions.length + 1}`, priority: info.priority, question: localized.question, options: tailoredOptions, itemId: it?.id, topic: t });
   }
-  questions.sort((a, b) => PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority]);
+  // Sort by priority (High -> Medium -> Low), keeping deadline & budget first within High,
+  // and placing unclear quote-based questions ahead of missing ones inside each tier.
+  const highRank = (t?: Topic) => (t === "deadline" ? 0 : t === "budget" ? 1 : 2);
+  questions.sort((a, b) => {
+    const pDiff = PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
+    if (pDiff !== 0) return pDiff;
+    if (a.priority === "High") {
+      const tDiff = highRank(a.topic) - highRank(b.topic);
+      if (tDiff !== 0) return tDiff;
+    }
+    const aUnclear = items.some((x) => x.id === a.itemId && x.label === "unclear") ? 0 : 1;
+    const bUnclear = items.some((x) => x.id === b.itemId && x.label === "unclear") ? 0 : 1;
+    return aUnclear - bUnclear;
+  });
   return questions.slice(0, 10).map((q, i) => ({ ...q, id: `q${i + 1}` }));
 }

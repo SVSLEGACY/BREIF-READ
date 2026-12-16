@@ -60,11 +60,12 @@ export default function HistoryPanel({
   const [summaryTone, setSummaryTone] = useState<FinalTone>(defaultTone);
 
   useEffect(() => {
-    if (!open) return;
-    setTab(hasActiveBrief && snapshots.length > 0 ? "revisions" : "drafts");
     setSummaryTone(defaultTone);
     setFromIdx(0);
     setToIdx(Math.max(0, snapshots.length - 1));
+    if (!open) {
+      setTab(hasActiveBrief && snapshots.length > 0 ? "revisions" : "drafts");
+    }
   }, [open, hasActiveBrief, snapshots.length, defaultTone]);
 
   useEffect(() => {
@@ -95,6 +96,8 @@ export default function HistoryPanel({
     setNote("");
   }
 
+  const hasDiffChanges = Boolean(diff && (diff.added.length > 0 || diff.changed.length > 0 || diff.removed.length > 0));
+
   return (
     <div
       className="fixed inset-0 z-50 flex justify-end bg-black/35 backdrop-blur-sm print:hidden"
@@ -104,12 +107,12 @@ export default function HistoryPanel({
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div className="glass-surface glass-overlay flex h-full w-full max-w-xl flex-col !rounded-none border-l p-4 sm:!rounded-l-2xl">
-        <div className="mb-2.5 flex items-center justify-between gap-2 border-b border-zinc-200 pb-2.5 dark:border-zinc-800">
+        <div className="mb-3 flex items-start justify-between gap-2 border-b border-zinc-200/80 pb-3 dark:border-zinc-800">
           <div>
-            <h2 className="text-lg font-extrabold">History &amp; revisions</h2>
-            <p className="muted text-xs">Saved only in your browser. Never sent or stored on a server.</p>
+            <h2 className="text-lg font-extrabold">History &amp; changes</h2>
+            <p className="muted text-xs">Track what changed since the first message, or open a saved brief. Browser-only.</p>
           </div>
-          <button type="button" onClick={onClose} className="btn-ghost !px-2.5 !py-1 !text-xs">Close</button>
+          <button type="button" onClick={onClose} className="btn-ghost btn-sm !px-3 !py-1 !text-xs">Close</button>
         </div>
 
         <div className="mb-3 flex gap-1.5" role="tablist" aria-label="History sections">
@@ -119,11 +122,9 @@ export default function HistoryPanel({
               role="tab"
               aria-selected={tab === "revisions"}
               onClick={() => setTab("revisions")}
-              className={`px-3 py-1.5 text-xs ${
-                tab === "revisions" ? "glass-chip-active" : "glass-chip"
-              }`}
+              className={`px-3 py-1.5 text-xs ${tab === "revisions" ? "glass-chip-active" : "glass-chip"}`}
             >
-              Revisions &amp; diff ({snapshots.length})
+              Changes &amp; versions ({snapshots.length})
             </button>
           )}
           <button
@@ -131,115 +132,70 @@ export default function HistoryPanel({
             role="tab"
             aria-selected={tab === "drafts"}
             onClick={() => setTab("drafts")}
-            className={`px-3 py-1.5 text-xs ${
-              tab === "drafts" ? "glass-chip-active" : "glass-chip"
-            }`}
+            className={`px-3 py-1.5 text-xs ${tab === "drafts" ? "glass-chip-active" : "glass-chip"}`}
           >
-            Saved drafts ({items.length})
+            Saved briefs ({items.length})
           </button>
         </div>
 
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
+        <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto pr-1">
           {tab === "revisions" && hasActiveBrief && (
             <>
-              <div className="glass-sub p-2.5">
-                <p className="mb-1.5 text-xs font-bold">Save a snapshot of your current brief</p>
-                <div className="flex flex-wrap gap-2">
-                  <input
-                    type="text"
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                    maxLength={120}
-                    placeholder="Optional note (e.g. After call with client)"
-                    aria-label="Snapshot note"
-                    className="field min-w-[180px] flex-1 !py-1 !text-xs"
-                  />
-                  <button type="button" onClick={submitSnapshot} className="btn btn-sm">
-                    Save snapshot
-                  </button>
-                </div>
-              </div>
-
-              <section aria-label="Snapshot timeline">
-                <h3 className="mb-1.5 text-xs font-bold uppercase tracking-wide">Revision timeline ({snapshots.length}/20)</h3>
-                <ol className="space-y-1.5">
-                  {snapshots.map((snap, idx) => {
-                    const prev = idx > 0 ? snapshots[idx - 1] : null;
-                    const delta = prev ? snap.clarityPct - prev.clarityPct : 0;
-                    const deltaLabel = prev ? `${delta >= 0 ? "+" : ""}${delta}%` : "Baseline";
-                    return (
-                      <li key={snap.id} className="glass-sub p-2 text-xs">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="tag border-ink bg-ink text-white dark:border-ink-pale dark:bg-ink-pale dark:text-ink">
-                            {idx === 0 ? "Original" : `#${idx + 1}`}
-                          </span>
-                          <span className="font-bold">{snap.label}</span>
-                          <span className="tag tag-confirmed">{snap.clarityPct}% ({deltaLabel})</span>
-                          <span className="tag tag-plain">Risk: {snap.riskLevel}</span>
-                          <span className="muted ml-auto text-[11px]">{formatDate(snap.timestamp)}</span>
-                        </div>
-                        {snap.note && <p className="muted mt-1 italic">&ldquo;{snap.note}&rdquo;</p>}
-                      </li>
-                    );
-                  })}
-                </ol>
-              </section>
-
-              <section aria-label="Scope-creep diff" className="glass-sub p-3">
+              <section aria-label="Scope-creep diff" className="glass-sub p-3.5">
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-xs font-bold uppercase tracking-wide">Scope-creep comparison</h3>
-                  {diff && (
-                    <span className="tag tag-plain">
-                      Clarity {diff.clarityDelta >= 0 ? "+" : ""}{diff.clarityDelta}%
+                  <div>
+                    <h3 className="text-sm font-extrabold">What changed</h3>
+                    <p className="muted text-xs">Compares two saved versions so new requests or updated answers stand out.</p>
+                  </div>
+                  {diff && diff.clarityDelta !== 0 && (
+                    <span className="tag tag-confirmed">
+                      Clarity {diff.clarityDelta > 0 ? "+" : ""}{diff.clarityDelta}%
                     </span>
                   )}
                 </div>
 
                 {snapshots.length < 2 ? (
-                  <p className="muted text-xs">
-                    Merge a client reply, apply typed answers, or save a manual snapshot to compare scope changes against the original request.
+                  <p className="muted rounded-lg border border-dashed border-zinc-300/80 p-3 text-xs dark:border-zinc-700">
+                    Only your starting message is saved so far. Once you apply answers, merge a client reply, or save a version below, you can compare what changed here.
                   </p>
                 ) : (
                   <div className="space-y-3">
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      <div>
-                        <label htmlFor="diff-from" className="mb-0.5 block text-[11px] font-bold">From snapshot</label>
-                        <select
-                          id="diff-from"
-                          aria-label="Compare from snapshot"
-                          value={Math.min(fromIdx, snapshots.length - 1)}
-                          onChange={(e) => setFromIdx(Number(e.target.value))}
-                          className="field !py-1 !text-xs"
-                        >
-                          {snapshots.map((s, i) => (
-                            <option key={s.id} value={i}>
-                              {i === 0 ? `Original: ${s.label}` : `#${i + 1}: ${s.label}`} ({s.clarityPct}%)
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div>
-                        <label htmlFor="diff-to" className="mb-0.5 block text-[11px] font-bold">To snapshot</label>
-                        <select
-                          id="diff-to"
-                          aria-label="Compare to snapshot"
-                          value={Math.min(toIdx, snapshots.length - 1)}
-                          onChange={(e) => setToIdx(Number(e.target.value))}
-                          className="field !py-1 !text-xs"
-                        >
-                          {snapshots.map((s, i) => (
-                            <option key={s.id} value={i}>
-                              {i === snapshots.length - 1 ? `Latest: ${s.label}` : `#${i + 1}: ${s.label}`} ({s.clarityPct}%)
-                            </option>
-                          ))}
-                        </select>
-                      </div>
+                    <div className="grid gap-2 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
+                      <select
+                        id="diff-from"
+                        aria-label="Compare from snapshot"
+                        value={Math.min(fromIdx, snapshots.length - 1)}
+                        onChange={(e) => setFromIdx(Number(e.target.value))}
+                        className="field !py-1.5 !text-xs"
+                      >
+                        {snapshots.map((s, i) => (
+                          <option key={s.id} value={i}>
+                            {i === 0 ? `Start: ${s.label}` : `#${i + 1}: ${s.label}`} ({s.clarityPct}%)
+                          </option>
+                        ))}
+                      </select>
+                      <span className="muted hidden text-center text-xs font-bold sm:inline" aria-hidden="true">&rarr;</span>
+                      <select
+                        id="diff-to"
+                        aria-label="Compare to snapshot"
+                        value={Math.min(toIdx, snapshots.length - 1)}
+                        onChange={(e) => setToIdx(Number(e.target.value))}
+                        className="field !py-1.5 !text-xs"
+                      >
+                        {snapshots.map((s, i) => (
+                          <option key={s.id} value={i}>
+                            {i === snapshots.length - 1 ? `Latest: ${s.label}` : `#${i + 1}: ${s.label}`} ({s.clarityPct}%)
+                          </option>
+                        ))}
+                      </select>
                     </div>
 
                     {diff && (
-                      <div className="space-y-2 text-xs">
-                        {diff.added.length === 0 && diff.changed.length === 0 && diff.removed.length === 0 && (
-                          <p className="muted">No topic-level differences between these two snapshots.</p>
+                      <div className="space-y-2.5 text-xs">
+                        {!hasDiffChanges && (
+                          <p className="muted rounded-lg bg-white/55 px-3 py-2 dark:bg-white/5">
+                            No differences yet between these two versions. Edit fields, apply answers, or merge a client reply to track scope changes.
+                          </p>
                         )}
 
                         {diff.added.length > 0 && (
@@ -294,7 +250,7 @@ export default function HistoryPanel({
 
                         {diff.unchanged.length > 0 && (
                           <details>
-                            <summary className="muted cursor-pointer font-bold">Unchanged ({diff.unchanged.length})</summary>
+                            <summary className="muted cursor-pointer font-bold">Unchanged items ({diff.unchanged.length})</summary>
                             <ul className="mt-1 space-y-0.5 pl-4 text-[11px]">
                               {diff.unchanged.map((e) => (
                                 <li key={e.key} className="list-disc">
@@ -305,37 +261,82 @@ export default function HistoryPanel({
                           </details>
                         )}
 
-                        <div className="border-t border-zinc-200 pt-2.5 dark:border-zinc-800">
-                          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex flex-wrap gap-1" role="group" aria-label="Change summary tone">
-                              {(["standard", "whatsapp", "email"] as const).map((t) => (
-                                <button
-                                  key={t}
-                                  type="button"
-                                  aria-pressed={summaryTone === t}
-                                  onClick={() => setSummaryTone(t)}
-                                  className={`px-2 py-0.5 text-[11px] ${
-                                    summaryTone === t ? "glass-chip-active" : "glass-chip"
-                                  }`}
-                                >
-                                  {t === "standard" ? "Standard" : t === "whatsapp" ? "WhatsApp" : "Formal Email"}
-                                </button>
-                              ))}
+                        {hasDiffChanges && (
+                          <div className="border-t border-zinc-200/80 pt-2.5 dark:border-zinc-800">
+                            <p className="mb-1.5 text-[11px] font-bold">Share this change update with the client:</p>
+                            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap gap-1" role="group" aria-label="Change summary tone">
+                                {(["standard", "whatsapp", "email"] as const).map((t) => (
+                                  <button
+                                    key={t}
+                                    type="button"
+                                    aria-pressed={summaryTone === t}
+                                    onClick={() => setSummaryTone(t)}
+                                    className={`px-2.5 py-0.5 text-[11px] ${
+                                      summaryTone === t ? "glass-chip-active" : "glass-chip"
+                                    }`}
+                                  >
+                                    {t === "standard" ? "Standard" : t === "whatsapp" ? "WhatsApp" : "Formal Email"}
+                                  </button>
+                                ))}
+                              </div>
+                              <CopyButton label="Copy change summary" getText={() => summaryText} />
                             </div>
-                            <CopyButton label="Copy change summary" getText={() => summaryText} />
+                            <textarea
+                              readOnly
+                              aria-label="Change summary preview"
+                              value={summaryText}
+                              rows={Math.max(3, Math.min(8, summaryText.split("\n").length + 1))}
+                              className="field resize-none !text-xs"
+                            />
                           </div>
-                          <textarea
-                            readOnly
-                            aria-label="Change summary preview"
-                            value={summaryText}
-                            rows={Math.max(3, Math.min(8, summaryText.split("\n").length + 1))}
-                            className="field resize-none !text-xs"
-                          />
-                        </div>
+                        )}
                       </div>
                     )}
                   </div>
                 )}
+              </section>
+
+              <section aria-label="Snapshot timeline" className="glass-sub p-3.5">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-extrabold">Saved versions ({snapshots.length}/20)</h3>
+                </div>
+                <div className="mb-3 flex flex-wrap gap-2">
+                  <input
+                    type="text"
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter") submitSnapshot(); }}
+                    maxLength={120}
+                    placeholder="Add note to save current version (e.g. After client call)"
+                    aria-label="Snapshot note"
+                    className="field min-w-[180px] flex-1 !py-1.5 !text-xs"
+                  />
+                  <button type="button" onClick={submitSnapshot} className="btn btn-sm">
+                    Save snapshot
+                  </button>
+                </div>
+                <ol className="space-y-1.5">
+                  {snapshots.map((snap, idx) => {
+                    const prev = idx > 0 ? snapshots[idx - 1] : null;
+                    const delta = prev ? snap.clarityPct - prev.clarityPct : 0;
+                    return (
+                      <li key={snap.id} className="rounded-xl border border-white/60 bg-white/50 px-3 py-2 text-xs dark:border-white/10 dark:bg-white/5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-extrabold text-ink dark:text-ink-pale">
+                            {idx === 0 ? "Start" : `#${idx + 1}`}
+                          </span>
+                          <span className="font-bold">{snap.label}</span>
+                          <span className="tag tag-plain !px-1.5 !py-0 !text-[11px]">
+                            {snap.clarityPct}% clear{prev && delta !== 0 ? ` (${delta > 0 ? "+" : ""}${delta}%)` : ""}
+                          </span>
+                          <span className="muted ml-auto text-[11px]">{formatDate(snap.timestamp)}</span>
+                        </div>
+                        {snap.note && <p className="muted mt-1 italic">&ldquo;{snap.note}&rdquo;</p>}
+                      </li>
+                    );
+                  })}
+                </ol>
               </section>
             </>
           )}
@@ -344,34 +345,32 @@ export default function HistoryPanel({
             <>
               {items.length === 0 ? (
                 <div className="rounded-lg border border-dashed border-zinc-300 p-4 text-center dark:border-zinc-700">
-                  <p className="text-sm font-bold">No drafted briefs yet</p>
-                  <p className="muted mt-1 text-xs">Once you analyse a client request, your progress and drafted brief appear here automatically.</p>
+                  <p className="text-sm font-bold">No saved briefs yet</p>
+                  <p className="muted mt-1 text-xs">Once you analyse a client request, it saves here automatically.</p>
                 </div>
               ) : (
                 items.map((item) => {
                   const confirmedCount = item.fields.filter((f) => f.value.trim() && f.value.trim() !== TBC).length;
                   const openCount = item.fields.length - confirmedCount;
-                  const snapCount = item.snapshots?.length ?? 0;
                   const isCurrent = item.id === activeId;
                   return (
                     <div
                       key={item.id}
-                      className={`glass-sub p-2.5 ${isCurrent ? "!border-ink dark:!border-ink-pale" : ""}`}
+                      className={`glass-sub p-3 ${isCurrent ? "!border-ink dark:!border-ink-pale" : ""}`}
                     >
-                      <div className="mb-1 flex flex-wrap items-center gap-1.5">
-                        <span className="tag tag-plain">{TYPE_LABEL[item.projectType]}</span>
-                        <span className="tag tag-plain">Step {item.step}: {STEP_NAME[item.step]}</span>
-                        <span className="tag tag-confirmed">{item.clarityPct}% clear</span>
-                        {snapCount > 0 && <span className="tag tag-plain">{snapCount} rev</span>}
+                      <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5">
+                        <span className="muted text-[11px] font-bold">
+                          {TYPE_LABEL[item.projectType]} &middot; Step {item.step}: {STEP_NAME[item.step]} &middot; {item.clarityPct}% clear
+                        </span>
                         {isCurrent && <span className="tag border-ink bg-ink text-white dark:border-ink-pale dark:bg-ink-pale dark:text-ink">Current</span>}
                       </div>
                       <p className="text-sm font-bold leading-snug">{item.title}</p>
                       <p className="muted mt-0.5 text-xs">
-                        {confirmedCount} confirmed &middot; {openCount} to confirm &middot; {formatDate(item.updatedAt)}
+                        {confirmedCount} confirmed &middot; {openCount} open &middot; {formatDate(item.updatedAt)}
                       </p>
-                      <div className="mt-2 flex items-center gap-2">
+                      <div className="mt-2.5 flex items-center gap-2">
                         <button type="button" onClick={() => onRestore(item)} className="btn btn-sm">
-                          {isCurrent ? "Stay on draft" : "Open draft"}
+                          {isCurrent ? "Continue editing" : "Open brief"}
                         </button>
                         <button
                           type="button"

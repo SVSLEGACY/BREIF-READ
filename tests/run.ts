@@ -5,6 +5,7 @@ import { buildMailtoShareUrl, buildWhatsAppShareUrl, CLARIFY_VERSION, decodeClar
 import { diffSnapshots, formatChangeSummary } from "../lib/diff";
 import { appendBriefSnapshot, createBriefSnapshot, MAX_SNAPSHOTS_PER_DRAFT, sanitizeSnapshots } from "../lib/snapshots";
 import { findQuote } from "../lib/verifyQuotes";
+import { callElevenLabsStt, cleanSpeechTranscript, normalizeSpeechLangCode, parseElevenLabsTranscript } from "../lib/elevenlabs";
 import { parseExtractedMedia } from "../lib/gemini";
 import { detectScriptLanguage, extractNumberedReply, fallbackExtract } from "../lib/rules";
 import { scanVague } from "../lib/rules";
@@ -842,6 +843,107 @@ async function t(name: string, fn: () => void | Promise<void>) {
     const q = a.questions.find((x) => x.itemId && x.question.includes("लवकर"));
     assert.ok(q && q.options?.includes("निश्चित नाही"));
     assert.ok(!q?.options?.includes("Not sure"), `Did not expect English 'Not sure': ${JSON.stringify(q?.options)}`);
+  });
+
+  await t("voice recording metadata: audio/webm & audio/aac with Hindi/Marathi [[LANG]] tags", () => {
+    const hiVoice = parseExtractedMedia("[[LANG:hi]]\nमुझे 5 पेज की वेबसाइट जल्दी चाहिए", "audio/webm");
+    assert.equal(hiVoice.language, "hi");
+    assert.equal(hiVoice.languageName, "Hindi");
+    assert.equal(hiVoice.sourceNote, "voice note");
+    assert.ok(hiVoice.text.includes("वेबसाइट"));
+
+    const undMr = parseExtractedMedia("[[LANG:und]]\nमला ५ पानांची वेबसाइट लवकर हवी आहे", "audio/aac");
+    assert.equal(undMr.language, "mr");
+    assert.equal(undMr.languageName, "Marathi");
+    assert.equal(undMr.sourceNote, "voice note");
+  });
+
+  await t("elevenlabs STT parser: ISO-639-3 codes, Hinglish disambiguation, empty & unset-key safety", async () => {
+    const mar = parseElevenLabsTranscript({ language_code: "mar", text: "मला ५ पानांची वेबसाइट लवकर हवी आहे" });
+    assert.equal(mar.language, "mr");
+    assert.equal(mar.languageName, "Marathi");
+    assert.equal(mar.sourceNote, "voice note");
+
+    const hinglish = parseElevenLabsTranscript({ language_code: "eng", text: "mujhe 5 pages ki website chahiye jaldi" });
+    assert.equal(hinglish.language, "hi");
+    assert.equal(hinglish.languageName, "Hindi");
+
+    const eng = parseElevenLabsTranscript({ language_code: "eng", text: "Need a 5-page website by Friday" });
+    assert.equal(eng.language, "en");
+    assert.equal(normalizeSpeechLangCode("tam", "எனக்கு 5 பக்கங்கள் வேண்டும்"), "ta");
+    assert.equal(normalizeSpeechLangCode("ben", "আমার ৫টি পেজ দরকার"), "bn");
+
+    const blank = parseElevenLabsTranscript({ language_code: "eng", text: "   " });
+    assert.equal(blank.text, "");
+
+    assert.equal(
+      cleanSpeechTranscript("[clears throat] Need a 5-page bakery site [laughter] within two weeks."),
+      "Need a 5-page bakery site within two weeks.",
+    );
+    const cleanedResp = parseElevenLabsTranscript({
+      language_code: "eng",
+      text: "[clears throat] Need a website by next Friday, budget is 20000.",
+    });
+    assert.equal(cleanedResp.text, "Need a website by next Friday, budget is 20000.");
+
+    const prevKey = process.env.ELEVENLABS_API_KEY;
+    delete process.env.ELEVENLABS_API_KEY;
+    try {
+      const res = await callElevenLabsStt(new ArrayBuffer(8), "audio/webm", "voice-note.webm");
+      assert.equal(res, null);
+    } finally {
+      if (prevKey !== undefined) process.env.ELEVENLABS_API_KEY = prevKey;
+    }
+  });
+
+  await t("accuracy: multi-item features supplement + High-priority unclear promotion + slot dedup", async () => {
+    const req = "Need a modern, clean, cool 5-page site (Home, Menu, Contact) with booking form and WhatsApp chat within 2 weeks, budget is 25000.";
+    const a = await analyse(req, "website", async () => ({
+      projectType: "website",
+      items: [
+        { topic: "features", category: "feature", label: "confirmed", text: "Booking form", quote: "booking form", why: "" },
+        { topic: "features", category: "decision", label: "unclear", text: "Unclear extras", quote: "cool", why: "Subjective", options: ["Clean", "Not sure"] },
+      ],
+    }));
+    // Deterministic supplement should add non-overlapping WhatsApp chat, 5-page, 2 weeks, budget is 25000 even when topic partially covered
+    assert.ok(a.items.some((i) => i.topic === "features" && i.quote?.toLowerCase() === "whatsapp chat"));
+    assert.ok(a.items.some((i) => i.topic === "deadline" && i.label === "confirmed" && i.quote?.includes("within 2 weeks")));
+    assert.ok(a.items.some((i) => i.topic === "budget" && i.label === "confirmed" && i.quote?.includes("budget is 25000")));
+    // Unclear feature/pages item gets High priority and design synonyms consolidate cleanly
+    const fUnclearQ = a.questions.find((q) => q.topic === "features" && q.itemId);
+    assert.equal(fUnclearQ?.priority, "High");
+    assert.equal(a.questions.filter((q) => q.topic === "design").length, 1);
+  });
+
+  await t("accuracy: recovers UPI payment inside wide features span, regional noise tag strip & Hindi/Marathi speech", async () => {
+    const cleanedHindi = parseElevenLabsTranscript({
+      language_code: "hin",
+      text: "मुझे मेरे gym के लिए चार page की website कल तक चाहिए [गाड़ी के हॉर्न की आवाज़]",
+    });
+    assert.equal(cleanedHindi.language, "hi");
+    assert.equal(cleanedHindi.text, "मुझे मेरे gym के लिए चार page की website कल तक चाहिए");
+
+    const hiFallback = fallbackExtract(cleanedHindi.text);
+    assert.ok(hiFallback.some((i) => i.topic === "pages"));
+    assert.ok(hiFallback.some((i) => i.topic === "deadline" && i.quote === "कल तक"));
+    assert.ok(scanVague("खूप मस्त hotel आहे आमचं").some((i) => i.topic === "design" && i.quote === "मस्त"));
+
+    const taReq = "ஆன்லைன் ஆர்டர், யுபிஐ கட்டணம் மற்றும் காண்டாக்ட் ஃபார்ம் தேவை";
+    const taAnalysis = await analyse(taReq, "website", async () => ({
+      projectType: "website",
+      items: [
+        { topic: "features", category: "feature", label: "confirmed", text: "Ordering, UPI & contact", quote: taReq, why: "" },
+      ],
+    }));
+    assert.ok(taAnalysis.items.some((i) => i.topic === "payments" && i.label === "confirmed" && i.quote === "யுபிஐ"));
+
+    // Standalone vague word mistakenly returned as 'confirmed' is corrected to 'unclear' (no duplicate confirmed+unclear)
+    const simpleFix = await analyse("Need a simple website", "website", async () => ({
+      projectType: "website",
+      items: [{ topic: "features", category: "feature", label: "confirmed", text: "Simple site", quote: "simple", why: "" }],
+    }));
+    assert.equal(simpleFix.items.filter((i) => i.quote === "simple").length, 1);
+    assert.equal(simpleFix.items.find((i) => i.quote === "simple")?.label, "unclear");
   });
 
   console.log(`\n${passed} tests passed`);

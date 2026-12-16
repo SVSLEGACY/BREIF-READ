@@ -5,7 +5,7 @@ import animationData from "@/lib/loading-animation.json";
 
 const STAGES = ["Reading", "Verifying quotes", "Building questions"] as const;
 
-/** Animated Lottie scanning indicator with multi-stage progress shown during Gemini extraction or analysis. */
+/** Animated Lottie scanning indicator with multi-stage progress shown during extraction or analysis. */
 export default function LoadingAnimation({
   title,
   subtitle,

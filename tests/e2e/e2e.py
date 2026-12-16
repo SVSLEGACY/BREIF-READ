@@ -456,6 +456,53 @@ with sync_playwright() as p:
     pg.wait_for_timeout(150)
     check("New request resets UI back to English", "Analyse request" in pg.inner_text("main"))
 
+    # ---------- Voice-to-text microphone recording (MediaRecorder -> /api/extract -> Language choice)
+    vpg = ctx.new_page()
+    v_errs = []
+    vpg.on("console", lambda x: v_errs.append(x.text) if x.type == "error" else None)
+    vpg.on("pageerror", lambda x: v_errs.append("PAGEERROR " + str(x)))
+    vpg.add_init_script("""
+      window.__micBlocked = false;
+      window.__stoppedTracks = 0;
+      const fakeStream = { getTracks: () => [{ stop: () => { window.__stoppedTracks++; } }] };
+      Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: {
+          getUserMedia: async () => {
+            if (window.__micBlocked) throw new DOMException('Permission denied', 'NotAllowedError');
+            return fakeStream;
+          }
+        }
+      });
+      window.MediaRecorder = class FakeMediaRecorder {
+        constructor(_stream, opts) { this.mimeType = (opts && opts.mimeType) || 'audio/webm'; this.state = 'inactive'; }
+        static isTypeSupported(t) { return t.includes('webm'); }
+        start() { this.state = 'recording'; }
+        stop() {
+          this.state = 'inactive';
+          if (this.ondataavailable) this.ondataavailable({ data: new Blob(['fake-audio-bytes'], { type: 'audio/webm' }) });
+          if (this.onstop) this.onstop();
+        }
+      };
+    """)
+    vpg.goto(BASE, wait_until="networkidle")
+    vpg.click("button[aria-label='Record voice note']")
+    vpg.wait_for_selector("button[aria-label='Stop and transcribe voice note']")
+    check("voice: voice animation renders SVG inside Stop button during recording", vpg.locator("button[aria-label='Stop and transcribe voice note'] [data-variant='voice'] svg").is_visible() and vpg.locator("#request").is_visible())
+    vpg.click("button[aria-label='Cancel voice recording']")
+    check("voice: Cancel stops mic cleanly without calling extract", vpg.locator("button[aria-label='Record voice note']").is_visible() and vpg.evaluate("window.__stoppedTracks >= 1"))
+    vpg.click("button[aria-label='Record voice note']")
+    vpg.wait_for_selector("button[aria-label='Stop and transcribe voice note']")
+    with vpg.expect_response(lambda r: "/api/extract" in r.url):
+        vpg.click("button[aria-label='Stop and transcribe voice note']")
+    vpg.wait_for_selector("[data-testid='detected-language']", timeout=10000)
+    check("voice: transcribed Marathi audio + language choice shown", "Marathi (mr)" in vpg.inner_text("[data-testid='detected-language']") and "मला माझ्या बेकरीसाठी" in vpg.input_value("#request") and vpg.locator("[aria-label='Language choice'] button:has-text('Continue in Marathi')").is_visible())
+    vpg.evaluate("window.__micBlocked = true")
+    vpg.click("button[aria-label='Record voice note']")
+    vpg.wait_for_selector("[role=alert]")
+    check("voice: denied mic permission shows clear error + no console errors", "Microphone access was blocked" in vpg.inner_text("[role=alert]") and not v_errs, v_errs)
+    vpg.close()
+
     # ---------- API
     check("API rejects too-short text", post("/api/analyse", {"text": "hi"})[0] == 400)
     check("API rejects >4000 chars", post("/api/analyse", {"text": "x" * 4001})[0] == 400)
