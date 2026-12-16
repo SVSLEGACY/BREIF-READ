@@ -1,8 +1,8 @@
+import { isUnconfirmedValue, TOPIC_LABELS_BY_LANG, type AppLang } from "./i18n";
 import { CHECKLISTS, TOPIC_INFO } from "./topics";
 import type { Analysis, Item, Priority, ProjectType, Topic } from "./types";
 
 const TOPIC_WEIGHT: Record<Priority, number> = { High: 2, Medium: 1, Low: 1 };
-const TBC_TEXT = "To be confirmed";
 
 export interface BriefFieldLike {
   key: string;
@@ -27,7 +27,7 @@ export function effectiveSettledTopics(
   if (fields?.length) {
     for (const f of fields) {
       const val = f.value.trim();
-      if (val && val !== TBC_TEXT) settled.add(f.key as Topic);
+      if (val && !isUnconfirmedValue(val)) settled.add(f.key as Topic);
       else settled.delete(f.key as Topic);
     }
   }
@@ -107,6 +107,7 @@ export function computeRisk(
   a: Analysis,
   answered: Topic[] = [],
   fields?: BriefFieldLike[],
+  lang: AppLang = "en",
 ): { level: RiskLevel; reason: string } {
   const settled = effectiveSettledTopics(a.items, answered, fields);
   const open = CHECKLISTS[a.projectType].filter((t) => TOPIC_INFO[t].priority === "High" && !settled.has(t));
@@ -117,9 +118,44 @@ export function computeRisk(
   if (open.length >= 3 || (open.length >= 2 && warnings > 0)) level = "High";
   else if (open.length >= 1 || vague >= 2 || warnings > 0) level = "Medium";
 
+  const topicName = (t: Topic) => (lang === "en" ? TOPIC_INFO[t].label.toLowerCase() : TOPIC_LABELS_BY_LANG[lang][t]);
+  if (lang === "en") {
+    const parts: string[] = [];
+    if (open.length) parts.push(`${open.length} key decision${open.length > 1 ? "s" : ""} still open (${open.map(topicName).join(", ")})`);
+    if (vague) parts.push(`${vague} vague word${vague > 1 ? "s" : ""}`);
+    if (warnings) parts.push(`${warnings} conflicting signal${warnings > 1 ? "s" : ""}`);
+    return { level, reason: parts.length ? parts.join("; ") + "." : "The key decisions are settled and nothing conflicts." };
+  }
   const parts: string[] = [];
-  if (open.length) parts.push(`${open.length} key decision${open.length > 1 ? "s" : ""} still open (${open.map((t) => TOPIC_INFO[t].label.toLowerCase()).join(", ")})`);
-  if (vague) parts.push(`${vague} vague word${vague > 1 ? "s" : ""}`);
-  if (warnings) parts.push(`${warnings} conflicting signal${warnings > 1 ? "s" : ""}`);
-  return { level, reason: parts.length ? parts.join("; ") + "." : "The key decisions are settled and nothing conflicts." };
+  if (open.length) {
+    const list = open.map(topicName).join(", ");
+    if (lang === "hi") parts.push(`${open.length} मुख्य निर्णय बाकी (${list})`);
+    else if (lang === "mr") parts.push(`${open.length} मुख्य निर्णय बाकी (${list})`);
+    else if (lang === "ta") parts.push(`${open.length} முக்கிய முடிவுகள் நிலுவையில் (${list})`);
+    else parts.push(`${open.length}টি মূল সিদ্ধান্ত বাকি (${list})`);
+  }
+  if (vague) {
+    if (lang === "hi") parts.push(`${vague} अस्पष्ट शब्द`);
+    else if (lang === "mr") parts.push(`${vague} अस्पष्ट शब्द`);
+    else if (lang === "ta") parts.push(`${vague} தெளிவற்ற சொற்கள்`);
+    else parts.push(`${vague}টি অস্পষ্ট শব্দ`);
+  }
+  if (warnings) {
+    if (lang === "hi") parts.push(`${warnings} परस्पर-विरोधी संकेत`);
+    else if (lang === "mr") parts.push(`${warnings} परस्परविरोधी संकेत`);
+    else if (lang === "ta") parts.push(`${warnings} முரண்பாடுகள்`);
+    else parts.push(`${warnings}টি পরস্পরবিরোধী সংকেত`);
+  }
+  if (parts.length) return { level, reason: parts.join("; ") + "." };
+  return {
+    level,
+    reason:
+      lang === "hi"
+        ? "सभी मुख्य बातें तय हैं और कोई विरोध नहीं है।"
+        : lang === "mr"
+        ? "सर्व मुख्य निर्णय ठरले आहेत आणि काहीही विसंगत नाही."
+        : lang === "ta"
+        ? "முக்கிய முடிவுகள் அனைத்தும் உறுதி செய்யப்பட்டுவிட்டன."
+        : "সব মূল সিদ্ধান্ত চূড়ান্ত হয়েছে এবং কোনো অসঙ্গতি নেই।",
+  };
 }

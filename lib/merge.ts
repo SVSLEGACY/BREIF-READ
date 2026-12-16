@@ -1,6 +1,7 @@
 import { mergeVagueWords, verifyItems, type Draft, type ModelCaller } from "./analyse";
 import { computeFlags } from "./contradictions";
 import { callGemini, ModelUnavailable } from "./gemini";
+import { TOPIC_LABELS_BY_LANG, type AppLang } from "./i18n";
 import { extractNumberedReply, extractReplyFromText, inRanges, numberedQuestionRanges } from "./rules";
 import { computeScore } from "./score";
 import { CHECKLISTS, TOPIC_INFO } from "./topics";
@@ -17,6 +18,7 @@ export async function mergeReply(
   request: string,
   reply: string,
   callModel: ModelCaller = callGemini,
+  outputLang: AppLang = "en",
 ): Promise<Analysis> {
   let drafts: Draft[] = [];
   let dropped = 0;
@@ -30,12 +32,21 @@ export async function mergeReply(
   const numberedTopics = new Set<Topic>(numbered.map((d) => d.topic));
 
   try {
-    const out = await callModel(reply, base.projectType, "reply");
-    const v = verifyItems(reply, out.items, "reply");
+    const out = await callModel(reply, base.projectType, "reply", outputLang);
+    const v = verifyItems(reply, out.items, "reply", outputLang);
     drafts = [
       ...numbered,
       ...v.kept.filter((d) => !inRanges(d, questionRanges) && !(d.label === "confirmed" && numberedTopics.has(d.topic))),
     ];
+    // Supplement with deterministic rule matches for concrete facts the model skipped,
+    // without touching echoed question ranges or already-covered topics.
+    const modelTopics = new Set<Topic>(drafts.filter((d) => d.label === "confirmed").map((d) => d.topic));
+    for (const d of extractReplyFromText(reply)) {
+      if (inRanges(d, questionRanges)) continue;
+      if (d.label === "confirmed" && modelTopics.has(d.topic)) continue;
+      modelTopics.add(d.topic);
+      drafts.push(d);
+    }
     dropped = v.dropped;
   } catch (e) {
     const noKey = e instanceof ModelUnavailable && e.reason === "no_key";
@@ -70,20 +81,42 @@ export async function mergeReply(
   const changes: string[] = [];
   const wasSettled = new Set(base.items.filter((i) => i.label === "confirmed").map((i) => i.topic));
   for (const t of answered) {
-    const q = replyItems.find((i) => i.topic === t && i.label === "confirmed")!.quote;
-    const name = TOPIC_INFO[t].label;
+    const q = replyItems.find((i) => i.topic === t && i.label === "confirmed")!.quote!;
+    const name = outputLang === "en" ? TOPIC_INFO[t].label : TOPIC_LABELS_BY_LANG[outputLang][t];
+    if (outputLang === "hi") {
+      changes.push(wasSettled.has(t) ? `${name}: जवाब से "${q}" जोड़ा गया।` : `${name}: अब "${q}" से तय हुआ।`);
+    } else if (outputLang === "mr") {
+      changes.push(wasSettled.has(t) ? `${name}: उत्तरातून "${q}" जोडले.` : `${name}: आता "${q}" वर निश्चित झाले.`);
+    } else if (outputLang === "ta") {
+      changes.push(wasSettled.has(t) ? `${name}: பதிலிலிருந்து "${q}" சேர்க்கப்பட்டது.` : `${name}: "${q}" என உறுதி செய்யப்பட்டது.`);
+    } else if (outputLang === "bn") {
+      changes.push(wasSettled.has(t) ? `${name}: উত্তর থেকে "${q}" যোগ করা হয়েছে।` : `${name}: "${q}" দিয়ে নিশ্চিত হয়েছে।`);
+    } else {
+      changes.push(
+        wasSettled.has(t)
+          ? `${name}: added "${q}" from the client reply.`
+          : checklist.includes(t)
+          ? `${name}: now settled with "${q}" (client reply).`
+          : `${name}: noted "${q}" (client reply).`,
+      );
+    }
+  }
+  if (!answered.size) {
     changes.push(
-      wasSettled.has(t)
-        ? `${name}: added "${q}" from the client reply.`
-        : checklist.includes(t)
-        ? `${name}: now settled with "${q}" (client reply).`
-        : `${name}: noted "${q}" (client reply).`,
+      outputLang === "hi"
+        ? "जवाब में कोई पक्का उत्तर नहीं मिला।"
+        : outputLang === "mr"
+        ? "उत्तरात कोणताही निश्चित तपशील आढळला नाही."
+        : outputLang === "ta"
+        ? "பதிலில் தெளிவான விவரம் எதுவும் கிடைக்கவில்லை."
+        : outputLang === "bn"
+        ? "উত্তরে কোনো সুনির্দিষ্ট তথ্য পাওয়া যায়নি।"
+        : "No answers were found in the reply.",
     );
   }
-  if (!answered.size) changes.push("No answers were found in the reply.");
 
   const questions = base.questions.filter((q) => !(q.topic && answered.has(q.topic)));
-  const flags = computeFlags(`${request}\n${reply}`, items);
+  const flags = computeFlags(`${request}\n${reply}`, items, outputLang);
 
   return {
     ...base,

@@ -88,6 +88,8 @@ export async function POST(req: Request) {
       text: cleaned.slice(0, 4000),
       truncated: cleaned.length > 4000,
       sourceNote: result.sourceNote,
+      language: result.language,
+      languageName: result.languageName,
     });
   } catch (e) {
     if (e instanceof ModelUnavailable && e.reason === "no_key") {

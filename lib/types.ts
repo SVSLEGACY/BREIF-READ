@@ -20,10 +20,28 @@ export const ModelItemSchema = z.object({
   topic: z.enum(TOPICS).catch("other"),
   category: z.enum(CATEGORIES).catch("decision"),
   label: z.enum(["confirmed", "unclear"]),
-  text: z.string().min(1).max(200),
-  quote: z.string().min(1).max(400),
-  why: z.string().max(300).catch(""),
-  options: z.array(z.string().min(1).max(60)).max(5).optional(),
+  text: z.preprocess(
+    (v) => (typeof v === "string" ? v.trim().slice(0, 200) : v),
+    z.string().min(1).max(200),
+  ),
+  quote: z.preprocess(
+    (v) => (typeof v === "string" ? v.trim().slice(0, 400) : v),
+    z.string().min(1).max(400),
+  ),
+  why: z.preprocess(
+    (v) => (typeof v === "string" ? v.trim().slice(0, 480) : ""),
+    z.string().max(480).catch(""),
+  ),
+  options: z.preprocess(
+    (v) =>
+      Array.isArray(v)
+        ? v
+            .filter((x): x is string => typeof x === "string" && x.trim().length > 0)
+            .slice(0, 5)
+            .map((x) => x.trim().slice(0, 80))
+        : undefined,
+    z.array(z.string().min(1).max(80)).max(5).optional(),
+  ),
 });
 export type ModelItem = z.infer<typeof ModelItemSchema>;
 

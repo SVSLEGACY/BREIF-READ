@@ -1,32 +1,44 @@
 import { computeFlags } from "./contradictions";
 import { callGemini, ModelUnavailable, type Mode } from "./gemini";
+import { formatUnclearQuestion, TOPIC_LABELS_BY_LANG, TOPIC_QUESTIONS_BY_LANG, UI_STRINGS, type AppLang } from "./i18n";
 import { detectProjectType, fallbackExtract, scanVague } from "./rules";
 import { computeScore } from "./score";
 import { CHECKLISTS, PRIORITY_ORDER, TOPIC_INFO } from "./topics";
 import type { Analysis, Item, ModelOutput, ProjectType, Question, Topic } from "./types";
 import { findQuote } from "./verifyQuotes";
 
-export type ModelCaller = (text: string, hint: string, mode?: Mode) => Promise<ModelOutput>;
+export type ModelCaller = (text: string, hint: string, mode?: Mode, outputLang?: AppLang) => Promise<ModelOutput>;
 
 export type Draft = Omit<Item, "id">;
 
-/** Normalise model-suggested options so "Not sure" is always available once. */
-function normalizeOptions(options?: string[]): string[] | undefined {
+/** Normalise model-suggested options so the localized "Not sure" option is always available once. */
+function normalizeOptions(options: string[] | undefined, lang: AppLang = "en"): string[] | undefined {
   if (!options?.length) return undefined;
+  const notSure = UI_STRINGS[lang].notSureLabel;
   const clean = [...new Set(options.map((o) => o.trim()).filter(Boolean))];
   if (!clean.length) return undefined;
-  if (!clean.some((o) => o.toLowerCase() === "not sure")) clean.push("Not sure");
+  const hasSkip = clean.some((o) => o.toLowerCase() === "not sure" || o.trim() === notSure);
+  if (!hasSkip) clean.push(notSure);
   return clean;
 }
 
 /** Verbatim quote check: keeps items whose quote is in `text`, returns how many were dropped. */
-export function verifyItems(text: string, items: ModelOutput["items"], origin?: "reply"): { kept: Draft[]; dropped: number } {
+export function verifyItems(
+  text: string,
+  items: ModelOutput["items"],
+  origin?: "reply",
+  lang: AppLang = "en",
+): { kept: Draft[]; dropped: number } {
   const kept: Draft[] = [];
+  const seen = new Set<string>();
   let dropped = 0;
   for (const m of items) {
     const hit = findQuote(text, m.quote);
     if (!hit) { dropped++; continue; }
-    const meanings = m.label === "unclear" ? normalizeOptions(m.options) : undefined;
+    const spanKey = `${m.label}:${m.topic}:${hit.start}:${hit.end}`;
+    if (seen.has(spanKey)) continue;
+    seen.add(spanKey);
+    const meanings = m.label === "unclear" ? normalizeOptions(m.options, lang) : undefined;
     kept.push({
       topic: m.topic, category: m.category, label: m.label, text: m.text,
       quote: hit.exact, why: m.why, start: hit.start, end: hit.end, source: "model",
@@ -69,6 +81,7 @@ export async function analyse(
   request: string,
   hint: ProjectType | "auto" = "auto",
   callModel: ModelCaller = callGemini,
+  outputLang: AppLang = "en",
 ): Promise<Analysis> {
   let usedFallback = false;
   let notice: string | undefined;
@@ -77,11 +90,29 @@ export async function analyse(
   let projectType: ProjectType = hint === "auto" ? detectProjectType(request) : hint;
 
   try {
-    const out = await callModel(request, hint, "request");
-    const v = verifyItems(request, out.items);
+    const out = await callModel(request, hint, "request", outputLang);
+    const v = verifyItems(request, out.items, undefined, outputLang);
     drafts = v.kept;
     dropped = v.dropped;
     if (hint === "auto") projectType = out.projectType !== "other" ? out.projectType : detectProjectType(request);
+    // Supplement deterministic confirmed matches for concrete topics the model missed,
+    // without touching already-covered topics or overlapping spans.
+    const coveredTopics = new Set<Topic>(drafts.map((d) => d.topic));
+    for (const d of fallbackExtract(request)) {
+      if (coveredTopics.has(d.topic)) continue;
+      const overlaps = drafts.some(
+        (x) =>
+          x.start !== undefined &&
+          x.end !== undefined &&
+          d.start !== undefined &&
+          d.end !== undefined &&
+          x.start < d.end &&
+          d.start < x.end,
+      );
+      if (overlaps) continue;
+      coveredTopics.add(d.topic);
+      drafts.push(d);
+    }
   } catch (e) {
     usedFallback = true;
     const noKey = e instanceof ModelUnavailable && e.reason === "no_key";
@@ -107,8 +138,12 @@ export async function analyse(
     if (settledTopics.has(t)) continue;
     if (!unclearTopics.has(t)) {
       drafts.push({
-        topic: t, category: "decision", label: "missing", text: TOPIC_INFO[t].label,
-        why: "Not stated in the request.", source: "rules",
+        topic: t,
+        category: "decision",
+        label: "missing",
+        text: outputLang === "en" ? TOPIC_INFO[t].label : TOPIC_LABELS_BY_LANG[outputLang][t],
+        why: UI_STRINGS[outputLang].notStated,
+        source: "rules",
       });
     }
     unsettled.push(t);
@@ -119,8 +154,8 @@ export async function analyse(
   const missing = drafts.filter((d) => d.start === undefined);
   const items: Item[] = [...placed, ...missing].map((d, i) => ({ ...d, id: `i${i + 1}` }));
 
-  const questions = buildQuestions(items, unsettled);
-  const flags = computeFlags(request, items);
+  const questions = buildQuestions(items, unsettled, outputLang);
+  const flags = computeFlags(request, items, outputLang);
 
   return {
     projectType, items, questions, flags,
@@ -130,23 +165,11 @@ export async function analyse(
 }
 
 const UNCLEAR_COVERS = new Set<Topic>([
-  "deadline", "budget", "design", "pages", "revisions", "content", "hosting", "platform", "done", "payments",
+  "deadline", "budget", "design", "pages", "features", "revisions", "content", "hosting", "platform", "done", "payments", "deliverables", "products",
 ]);
 
-function unclearQuestion(it: Item): string {
-  const q = it.quote!;
-  switch (it.topic) {
-    case "deadline": return `You wrote "${q}". What exact date do you need it by?`;
-    case "budget": return `You wrote "${q}". What amount or range do you have in mind?`;
-    case "pages": return `You wrote "${q}". Which exact pages or sections do you need?`;
-    case "revisions": return `You wrote "${q}". How many rounds of changes should be included?`;
-    case "content": return `You wrote "${q}". Who will provide the text, photos and logo, and by when?`;
-    default: return `What do you mean by "${q}"?`;
-  }
-}
-
 /** One question per distinct vague word, and one per unsettled topic. Max 10, High first. */
-function buildQuestions(items: Item[], unsettled: Topic[]): Question[] {
+function buildQuestions(items: Item[], unsettled: Topic[], lang: AppLang = "en"): Question[] {
   const questions: Question[] = [];
   const covered = new Set<Topic>();
   const seen = new Set<string>();
@@ -156,11 +179,13 @@ function buildQuestions(items: Item[], unsettled: Topic[]): Question[] {
     if (seen.has(key)) continue;
     seen.add(key);
     const isHigh = it.topic === "deadline" || it.topic === "budget";
-    const options = it.meanings?.length ? it.meanings : TOPIC_INFO[it.topic]?.options;
+    const localizedSpec = lang === "en" ? TOPIC_INFO[it.topic] : TOPIC_QUESTIONS_BY_LANG[lang][it.topic];
+    const useModelOptions = it.meanings?.length && (lang === "en" || it.source === "model");
+    const options = useModelOptions ? it.meanings : localizedSpec?.options;
     questions.push({
       id: `q${questions.length + 1}`,
       priority: isHigh ? "High" : "Medium",
-      question: unclearQuestion(it),
+      question: formatUnclearQuestion(it.topic, it.quote, lang),
       options,
       itemId: it.id,
       topic: it.topic,
@@ -170,8 +195,9 @@ function buildQuestions(items: Item[], unsettled: Topic[]): Question[] {
   for (const t of unsettled) {
     if (covered.has(t)) continue;
     const info = TOPIC_INFO[t];
+    const localized = lang === "en" ? info : TOPIC_QUESTIONS_BY_LANG[lang][t];
     const it = items.find((x) => x.topic === t && x.label === "missing");
-    questions.push({ id: `q${questions.length + 1}`, priority: info.priority, question: info.question, options: info.options, itemId: it?.id, topic: t });
+    questions.push({ id: `q${questions.length + 1}`, priority: info.priority, question: localized.question, options: localized.options, itemId: it?.id, topic: t });
   }
   questions.sort((a, b) => PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority]);
   return questions.slice(0, 10).map((q, i) => ({ ...q, id: `q${i + 1}` }));

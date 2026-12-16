@@ -77,3 +77,16 @@
 - New visual identity: self-hosted Atkinson Hyperlegible (body) and Bricolage Grotesque (headings), both SIL OFL, in `app/fonts/`; cool slate palette with a navy primary (`ink`) replacing pure black/white. Removing the Google Fonts request also lets `npm run build` work offline.
 
 **Verification:** `tsc` clean, 44/44 unit tests, 128/128 browser tests, production build succeeds.
+
+---
+
+## 6. Phase 4: Multi-Language Support (Marathi, Tamil, Bengali)
+- **Rules & Pattern Matching (`lib/rules.ts`):** Extended `scanVague` and `fallbackExtract` with native-script and Roman-transliteration rules for **Marathi** (`लवकर`, `स्वस्त`, `छान`, `साधी`, `आधुनिक`, `लवचिक`, `lavkar`, `swast`, `chhan`, `sadhi`), **Tamil** (`சீக்கிரம்`, `உடனே`, `மலிவான`, `நவீன`, `எளிமையான`, `நல்ல`, `seekiram`, `malivu`, `naveena`, `nalla`), and **Bengali** (`তাড়াতাড়ি`, `জরুরি`, `সস্তা`, `কম বাজেট`, `আধুনিক`, `সহজ`, `ভালো`, `taratari`, `sosta`, `bhalo`, `sohoj`), plus native page/product/currency/UPI/timeframe extractors without duplicating existing Hindi Devanagari matches.
+- **Unicode & Combining-Character Safety (`lib/verifyQuotes.ts`, `components/HighlightedText.tsx`):** Updated `findQuote` to segment text into Unicode grapheme clusters (`Intl.Segmenter` + combining-mark fallback) and fold each cluster via `.normalize("NFC")`, guaranteeing NFD/NFC equivalence and ensuring highlight `[start, end)` offsets never cut mid-combining-mark or mid-surrogate-pair.
+- **Prompt, Voice Transcription & Language Detection (`lib/prompt.ts`, `lib/gemini.ts`, `app/api/extract/route.ts`, `app/page.tsx`):** Updated extraction and analysis prompts to preserve exact non-English quotes without translation, added `[[LANG:<code>]]` detection on `/api/extract` (with deterministic script fallback), and displayed a `Language: <Name> (<code>)` badge in Step 1.
+- **Fonts & Samples (`app/layout.tsx`, `tailwind.config.ts`, `lib/samples.ts`):** Added `Noto_Sans_Devanagari`, `Noto_Sans_Tamil`, and `Noto_Sans_Bengali` via `next/font/google` (`display: "swap"`) alongside the existing local Latin fonts, and appended Marathi, Tamil, and Bengali sample requests.
+- **Known Limits (Honest Documentation):**
+  - **Telugu and Gujarati** were omitted in this pass per scope priority ("only if time remains") to keep all shipped terms high-confidence and verified.
+  - **Google Fonts build network note:** Loading `Noto Sans` families via `next/font/google` requires outbound access to Google Fonts during `next build` (local self-hosted fonts remain for Latin UI).
+  - **Dialect / Roman spelling variety:** Informal regional Roman spellings (e.g., `taarataari` vs `taratari`, spoken contractions) not explicitly listed rely on Gemini's multilingual extraction rather than regex fallback.
+  - **Voice notes (`/api/extract`):** Live audio transcription quality depends on audio clarity and Gemini availability; deterministic rule fallback applies only to text once extracted.

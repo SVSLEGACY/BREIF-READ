@@ -1,5 +1,6 @@
 import { callAnswersGemini } from "./gemini";
 import { ModelUnavailable } from "./gemini";
+import type { AppLang } from "./i18n";
 import type { AnswerInput, AnswerModelOutput } from "./answerSchema";
 import { fallbackExtract } from "./rules";
 import { CHECKLISTS } from "./topics";
@@ -7,7 +8,7 @@ import type { ProjectType, Topic } from "./types";
 import { findQuote } from "./verifyQuotes";
 
 export type { AnswerInput } from "./answerSchema";
-export type AnswerCaller = (items: AnswerInput[], hint: string) => Promise<AnswerModelOutput>;
+export type AnswerCaller = (items: AnswerInput[], hint: string, outputLang?: AppLang) => Promise<AnswerModelOutput>;
 
 export interface AnswerResult {
   id: string;
@@ -49,12 +50,13 @@ export async function interpretAnswers(
   items: AnswerInput[],
   projectType: ProjectType,
   call: AnswerCaller = callAnswersGemini,
+  outputLang: AppLang = "en",
 ): Promise<AnswersOutcome> {
   const allowed = new Set<Topic>(CHECKLISTS[projectType]);
   let notice: string | undefined;
   let model: AnswerModelOutput | null = null;
   try {
-    model = await call(items, projectType);
+    model = await call(items, projectType, outputLang);
   } catch (e) {
     notice = e instanceof ModelUnavailable && e.reason === "no_key"
       ? "The AI model is not set up, so your answers are used exactly as typed."

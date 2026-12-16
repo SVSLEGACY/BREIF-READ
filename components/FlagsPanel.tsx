@@ -7,7 +7,7 @@ export default function FlagsPanel({ flags, onDismiss }: { flags: Flag[]; onDism
   return (
     <section aria-label="Conflicts" className="space-y-2">
       {flags.map((f) => (
-        <div key={f.id} className={`notice border ${f.severity === "warning" ? "border-amber-600 bg-amber-50 dark:bg-amber-950" : "border-zinc-400 bg-zinc-50 dark:bg-zinc-800"}`}>
+        <div key={f.id} className={`notice ${f.severity === "warning" ? "!border-amber-500/60 bg-amber-50/75 dark:!border-amber-500/50 dark:bg-amber-950/55" : "glass-sub"}`}>
           <div className="flex items-start justify-between gap-2">
             <p>
               <span className={`tag mr-2 ${f.severity === "warning" ? "tag-unclear" : "tag-plain"}`}>

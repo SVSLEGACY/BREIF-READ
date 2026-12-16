@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { toAppLang } from "@/lib/i18n";
 import { mergeReply } from "@/lib/merge";
 import { clientIp, rateLimited } from "@/lib/rateLimit";
 import { AnalysisSchema } from "@/lib/types";
@@ -12,7 +13,7 @@ export async function POST(req: Request) {
   if (rateLimited(clientIp(req))) {
     return NextResponse.json({ error: "Too many requests. Please wait a minute and try again." }, { status: 429 });
   }
-  let body: { request?: unknown; reply?: unknown; analysis?: unknown };
+  let body: { request?: unknown; reply?: unknown; analysis?: unknown; outputLang?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -27,9 +28,10 @@ export async function POST(req: Request) {
   if (request.length < 5 || request.length > 4000) return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   const parsed = AnalysisSchema.safeParse(body.analysis);
   if (!parsed.success) return NextResponse.json({ error: "Invalid analysis." }, { status: 400 });
+  const outputLang = typeof body.outputLang === "string" ? toAppLang(body.outputLang) : "en";
 
   try {
-    return NextResponse.json(await mergeReply(parsed.data, request, reply));
+    return NextResponse.json(await mergeReply(parsed.data, request, reply, undefined, outputLang));
   } catch {
     return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 });
   }

@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import { analyse } from "../lib/analyse";
+import { analyse, verifyItems } from "../lib/analyse";
 import { buildBrief, buildOutOfScope, syncChecklistWithFields, TBC } from "../lib/brief";
 import { buildMailtoShareUrl, buildWhatsAppShareUrl, CLARIFY_VERSION, decodeClarifyFragment, encodeClarifyLink, formatClarifyReply, MAX_CLARIFY_URL_LEN } from "../lib/clarifyLink";
 import { diffSnapshots, formatChangeSummary } from "../lib/diff";
 import { appendBriefSnapshot, createBriefSnapshot, MAX_SNAPSHOTS_PER_DRAFT, sanitizeSnapshots } from "../lib/snapshots";
 import { findQuote } from "../lib/verifyQuotes";
+import { parseExtractedMedia } from "../lib/gemini";
+import { detectScriptLanguage, extractNumberedReply, fallbackExtract } from "../lib/rules";
 import { scanVague } from "../lib/rules";
 import { SAMPLES } from "../lib/samples";
 import { computeFlags } from "../lib/contradictions";
@@ -637,6 +639,209 @@ async function t(name: string, fn: () => void | Promise<void>) {
     const withDone = brief.fields.map((f) => (f.key === "done" ? { ...f, value: "When approved" } : f));
     assert.ok(computeClarityPct(a.items, "website", [], withDone) >= 70);
     assert.equal(isReadyToSend(a.items, "website", [], withDone), true);
+  });
+
+  await t("rules & contradictions: unlimited revisions, cheap 6-page scope, and settled rush suppression", async () => {
+    const req = "Need a cheap 6-page landing page with unlimited revisions, whatsapp chat, launched 20/03/2026 on Hostinger";
+    const a = await analyse(req, "website");
+    assert.ok(a.items.some((i) => i.topic === "revisions" && i.label === "unclear" && i.quote === "unlimited"));
+    assert.ok(a.items.some((i) => i.topic === "features" && i.label === "confirmed" && /whatsapp/i.test(i.quote ?? "")));
+    assert.ok(a.items.some((i) => i.topic === "hosting" && i.label === "confirmed" && /hostinger/i.test(i.quote ?? "")));
+    assert.ok(a.flags.some((f) => /unlimited/i.test(f.message)));
+    assert.ok(a.flags.some((f) => /6 pages/i.test(f.message)));
+
+    const rushReq = "Build a website ASAP";
+    const base = await analyse(rushReq, "website");
+    const merged = await mergeReply(base, rushReq, "Launch by 25 January");
+    assert.ok(!merged.flags.some((f) => /real deadline/i.test(f.message)));
+  });
+
+  await t("questions & options: High-priority topics provide tappable chips and tailored unclear questions", async () => {
+    const a = await analyse("Need a website", "website");
+    const qPages = a.questions.find((q) => q.topic === "pages");
+    const qBudget = a.questions.find((q) => q.topic === "budget");
+    const qDead = a.questions.find((q) => q.topic === "deadline");
+    assert.ok(qPages?.options?.includes("Not sure") && qPages.options.length >= 3);
+    assert.ok(qBudget?.options?.includes("Not sure") && qBudget.options.length >= 3);
+    assert.ok(qDead?.options?.includes("Not sure") && qDead.options.length >= 3);
+
+    const unclearFeats = await analyse("Build a website with multiple features", "website");
+    const qf = unclearFeats.questions.find((q) => q.topic === "features");
+    assert.ok(qf && /exact features/i.test(qf.question));
+  });
+
+  await t("multilingual Marathi: vague detection, concrete extraction, no Hindi duplicate match", async () => {
+    const mr = "मला माझ्या दुकानासाठी छान आणि साधी 5 पानांची वेबसाइट लवकर हवी आहे. बजेट स्वस्त ठेवा आणि 50 उत्पादने व UPI चालेल.";
+    const a = await analyse(mr, "auto");
+    assert.equal(a.projectType, "website");
+    const quotes = a.items.map((i) => i.quote);
+    assert.ok(quotes.includes("लवकर") && quotes.includes("बजेट स्वस्त") && quotes.includes("छान") && quotes.includes("साधी"));
+    // Marathi rule matches each term once (no duplicate Devanagari matches)
+    assert.equal(a.items.filter((i) => i.quote === "लवकर").length, 1);
+    assert.ok(a.items.some((i) => i.topic === "pages" && i.label === "confirmed" && /5\s*पानांची/.test(i.quote ?? "")));
+    assert.ok(a.items.some((i) => i.topic === "products" && i.label === "confirmed" && i.quote === "50 उत्पादने"));
+    assert.ok(a.items.some((i) => i.topic === "payments" && i.label === "confirmed" && i.quote === "UPI"));
+
+    const mrRoman = scanVague("Website lavkar banva, look chhan ani budget swast theva, design adhunik pahije").map((v) => v.quote);
+    assert.ok(mrRoman.includes("lavkar") && mrRoman.includes("chhan") && mrRoman.includes("budget swast") && mrRoman.includes("adhunik"));
+  });
+
+  await t("multilingual Tamil & Unicode combining safety: script + Tanglish + NFD/NFC quote verification", async () => {
+    const ta = "என் கடைக்கு நவீன மற்றும் எளிமையான 5 பக்கங்கள் கொண்ட இணையதளம் சீக்கிரம் வேண்டும். மலிவான பட்ஜெட், 50 பொருட்கள் மற்றும் UPI போதும்.";
+    const a = await analyse(ta, "ecommerce");
+    const quotes = a.items.map((i) => i.quote);
+    assert.ok(quotes.includes("சீக்கிரம்") && quotes.some((q) => q?.includes("மலிவான")) && quotes.includes("நவீன") && quotes.includes("எளிமையான"));
+    assert.ok(a.items.some((i) => i.topic === "products" && i.label === "confirmed" && i.quote === "50 பொருட்கள்"));
+    assert.ok(a.items.some((i) => i.topic === "payments" && i.label === "confirmed" && i.quote === "UPI"));
+    assert.ok(a.questions.some((q) => /சீக்கிரம்|நவீன/.test(q.question)));
+
+    const taRoman = scanVague("Website seekiram venum, nalla design and kammi budget").map((v) => v.quote);
+    assert.ok(taRoman.includes("seekiram") && taRoman.includes("nalla") && taRoman.includes("kammi budget"));
+
+    // NFD request vs NFC quote (Tamil two-part vowel sign கொ: U+0B95 U+0BC6 U+0BBE vs U+0B95 U+0BCA)
+    const taNfd = "ஒரு பெரிய கொ\u0BC6\u0BBEண்ட இணையதளம்";
+    const taNormReq = "ஒரு பெரிய க\u0BC6\u0BBEண்ட இணையதளம்";
+    const m = findQuote(taNormReq, "க\u0BCAண்ட");
+    assert.ok(m && m.exact === "க\u0BC6\u0BBEண்ட", `Expected exact NFD span, got ${JSON.stringify(m)}`);
+  });
+
+  await t("multilingual Bengali & voice metadata: script + Banglish + grapheme integrity + lang tag", async () => {
+    const bn = "আমার দোকানের জন্য আধুনিক ও সহজ 5 পৃষ্ঠার ওয়েবসাইট তাড়াতাড়ি চাই। অনলাইন অর্ডার, কম বাজেট, 50 পণ্য এবং ইউপিআই থাকবে।";
+    const a = await analyse(bn, "auto");
+    assert.equal(a.projectType, "website");
+    const quotes = a.items.map((i) => i.quote);
+    assert.ok(quotes.includes("তাড়াতাড়ি") && quotes.includes("কম বাজেট") && quotes.includes("আধুনিক") && quotes.includes("সহজ"));
+    assert.ok(a.items.some((i) => i.topic === "pages" && i.label === "confirmed" && /5\s*পৃষ্ঠার/.test(i.quote ?? "")));
+    assert.ok(a.items.some((i) => i.topic === "features" && i.label === "confirmed" && i.quote === "অনলাইন অর্ডার"));
+    assert.ok(a.items.some((i) => i.topic === "products" && i.label === "confirmed" && i.quote === "50 পণ্য"));
+    assert.ok(a.items.some((i) => i.topic === "payments" && i.label === "confirmed" && i.quote === "ইউপিআই"));
+    // No highlight span starts or ends on a Unicode combining mark (\p{M})
+    for (const it of a.items) {
+      if (it.start !== undefined && it.end !== undefined) {
+        const slice = bn.slice(it.start, it.end);
+        assert.ok(!/^\p{M}/u.test(slice), `Starts on combining mark: ${slice}`);
+        const after = bn.slice(it.end, it.end + 1);
+        assert.ok(!after || !/^\p{M}/u.test(after), `Ends before combining mark: ${slice}`);
+      }
+    }
+
+    const bnRoman = scanVague("Taratari ekta bhalo website chai, budget kom er moddhe sohoj design").map((v) => v.quote);
+    assert.ok(bnRoman.includes("Taratari") && bnRoman.includes("bhalo") && bnRoman.includes("budget kom er moddhe") && bnRoman.includes("sohoj"));
+
+    // Bengali NFD decomposed nukta (ড় = ড + ়) vs NFC (ড়)
+    const bnNfdReq = "আমাদের ড\u09BCিজাইন তাড়াতাড়ি লাগবে";
+    const m = findQuote(bnNfdReq, "ড়িজাইন");
+    assert.ok(m && m.exact === "ড\u09BCিজাইন");
+
+    const parsedVoice = parseExtractedMedia("[[LANG:ta]]\nஎன் கடைக்கு 5 பக்கங்கள் இணையதளம் சீக்கிரம் வேண்டும்", "audio/webm");
+    assert.equal(parsedVoice.language, "ta");
+    assert.equal(parsedVoice.languageName, "Tamil");
+    assert.ok(parsedVoice.text.includes("சீக்கிரம்"));
+  });
+
+  await t("localized output language: Step 1 detection + localized brief, questions, score, clarifyLink & final message", async () => {
+    assert.equal(detectScriptLanguage("Mala maza dukan sathi ek website pahije lavkar").code, "mr");
+    assert.equal(detectScriptLanguage("En gym ku oru nalla website venum seekiram").code, "ta");
+    assert.equal(detectScriptLanguage("Amar dokan er jonno ekta bhalo website chai taratari").code, "bn");
+    assert.equal(detectScriptLanguage("Bhai mujhe gym ke liye website chahiye jaldi").code, "hi");
+    assert.equal(detectScriptLanguage("Need a 5 page bakery website by 20 January").code, "en");
+
+    const mrReq = "मला माझ्या बेकरीसाठी 5 पानांची वेबसाइट लवकर हवी आहे, बजेट स्वस्त ठेवा.";
+    const aMr = await analyse(mrReq, "auto", async () => { throw new Error("offline"); }, "mr");
+    assert.ok(aMr.questions.some((q) => q.question.includes("तुम्ही \"लवकर\" असे लिहिले आहे")));
+    assert.ok(aMr.questions.some((q) => q.options?.includes("निश्चित नाही")));
+
+    const bMr = buildBrief(aMr, "mr");
+    assert.ok(bMr.fields.some((f) => f.key === "budget" && f.value === "निश्चित करायचे आहे"));
+    assert.equal(isReadyToSend(aMr.items, aMr.projectType, [], bMr.fields), false);
+
+    const msgMr = finalMessage(aMr, bMr.fields, "standard", "mr");
+    assert.ok(msgMr.includes("निश्चित झालेले") || msgMr.includes("तुमच्या"));
+    assert.ok(msgMr.includes("निश्चित करायचे राहिलेले:"));
+
+    const enc = await encodeClarifyLink({
+      baseUrl: "https://breif-read.vercel.app",
+      projectType: aMr.projectType,
+      questions: aMr.questions,
+      lang: "mr",
+    });
+    const dec = await decodeClarifyFragment(enc.fragment);
+    assert.equal(dec.ok, true);
+    if (dec.ok) assert.equal(dec.data.lang, "mr");
+  });
+
+  await t("Hindi & Marathi Devanagari disambiguation + 25k budget + verifyItems dedup", () => {
+    assert.equal(detectScriptLanguage("मुझे अपने बिजनेस के लिए 5 पेज की सरल वेबसाइट जल्दी बनवानी है।").code, "hi");
+    assert.equal(detectScriptLanguage("माझी बेकरीची 5 पाने असलेली वेबसाइट बनवून द्या.").code, "mr");
+    const hiVague = scanVague("मुझे सरल और आधुनिक वेबसाइट कम बजट में जल्दी चाहिए").map((v) => v.quote);
+    assert.ok(hiVague.includes("सरल") && hiVague.includes("कम बजट") && hiVague.includes("जल्दी"));
+
+    const ext = fallbackExtract("Need 5 pages, hosting on Hostinger, 2 टप्पे, budget 25k");
+    assert.ok(ext.some((i) => i.topic === "budget" && i.quote === "25k"));
+    assert.ok(ext.some((i) => i.topic === "revisions" && i.quote === "2 टप्पे"));
+
+    const req = "Need 5 pages website";
+    const dupes = verifyItems(
+      req,
+      [
+        { topic: "pages", category: "deliverable", label: "confirmed", text: "5 pages", quote: "5 pages", why: "" },
+        { topic: "pages", category: "deliverable", label: "confirmed", text: "5 pages again", quote: "5 pages", why: "" },
+      ],
+      undefined,
+      "en",
+    );
+    assert.equal(dupes.kept.length, 1);
+  });
+
+  await t("multilingual contradictions: native digits & localized warnings", async () => {
+    const req = "मला साधी ८ पानांची वेबसाइट लवकर आणि स्वस्त हवी आहे.";
+    const a = await analyse(req, "website", async () => { throw new Error("offline"); }, "mr");
+    assert.ok(a.flags.some((f) => f.quotes.includes("साधी") && /8/.test(f.message)));
+    assert.ok(a.flags.some((f) => f.quotes.includes("स्वस्त")));
+    const r = computeRisk(a, [], undefined, "mr");
+    assert.ok(r.reason.includes("मुख्य निर्णय") || r.reason.includes("अस्पष्ट"));
+  });
+
+  await t("multilingual /clarify numbered merge: settles real answers & skips localized unsure/promise chips", async () => {
+    const req = "मला वेबसाइट हवी आहे.";
+    const aMr = await analyse(req, "website", async () => { throw new Error("offline"); }, "mr");
+    const reply = [
+      "1. तुमचे बजेट किंवा अंदाजे रक्कम किती आहे?: ₹25,000 - ₹60,000",
+      "2. नेमकी अंतिम तारीख कोणती आहे, आणि ती निश्चित आहे का?: निश्चित तारीख मी सांगेन",
+      "3. तुम्हाला कोणती डिझाइन स्टाइल हवी आहे?: निश्चित नाही",
+      "4. बदलांचे (revisions) किती टप्पे समाविष्ट असावेत?: 2 टप्पे",
+    ].join("\n");
+    const parsed = extractNumberedReply(reply);
+    assert.ok(parsed.some((i) => i.topic === "budget" && i.quote === "₹25,000 - ₹60,000"));
+    assert.ok(parsed.some((i) => i.topic === "revisions" && i.quote === "2 टप्पे"));
+    assert.ok(!parsed.some((i) => i.topic === "deadline"), "Localized promise chip must NOT settle deadline");
+    assert.ok(!parsed.some((i) => i.topic === "design"), "Localized unsure chip must NOT settle design");
+
+    const merged = await mergeReply(aMr, req, reply, async () => { throw new Error("offline"); }, "mr");
+    assert.ok(merged.items.some((i) => i.origin === "reply" && i.topic === "budget" && i.label === "confirmed"));
+    assert.ok(merged.changes?.some((c) => c.includes("बजेट") && c.includes("₹25,000 - ₹60,000")));
+  });
+
+  await t("localized options: normalizeOptions uses target notSureLabel without English duplicate", async () => {
+    const req = "मला वेबसाइट लवकर हवी आहे";
+    const stub = async () => ({
+      projectType: "website" as const,
+      items: [
+        {
+          topic: "deadline" as const,
+          category: "date" as const,
+          label: "unclear" as const,
+          text: "लवकर म्हणजे नक्की तारीख नाही",
+          quote: "लवकर",
+          why: "निश्चित तारीख दिलेली नाही.",
+          options: ["1 आठवड्यात", "2 आठवड्यांत", "निश्चित नाही"],
+        },
+      ],
+    });
+    const a = await analyse(req, "website", stub, "mr");
+    const q = a.questions.find((x) => x.itemId && x.question.includes("लवकर"));
+    assert.ok(q && q.options?.includes("निश्चित नाही"));
+    assert.ok(!q?.options?.includes("Not sure"), `Did not expect English 'Not sure': ${JSON.stringify(q?.options)}`);
   });
 
   console.log(`\n${passed} tests passed`);

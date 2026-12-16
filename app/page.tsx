@@ -19,10 +19,12 @@ import ReviewList from "@/components/ReviewList";
 import { briefToText, buildBrief, buildOutOfScope, NOTE_ALSO, NOTE_PICKED, NOTE_TYPED, questionsToText, syncChecklistWithFields, TBC, type BriefField } from "@/lib/brief";
 import { encodeClarifyLink, type EncodeClarifyResult } from "@/lib/clarifyLink";
 import { finalMessage, type FinalTone } from "@/lib/final";
+import { isUnconfirmedValue, LANG_LABELS, TBC_BY_LANG, toAppLang, TYPE_LABEL_BY_LANG, UI_STRINGS, type AppLang } from "@/lib/i18n";
 import { buildDraftTitle, clearHistory, deleteHistoryEntry, loadHistory, saveHistoryEntry, type DraftSnapshot } from "@/lib/history";
 import { appendBriefSnapshot, createBriefSnapshot, type BriefSnapshot } from "@/lib/snapshots";
 import { briefToMarkdown, questionsAsChat, questionsAsEmail, scopeSummary } from "@/lib/exports";
 import type { AnswerResult } from "@/lib/answers";
+import { detectScriptLanguage } from "@/lib/rules";
 import { SAMPLES } from "@/lib/samples";
 import { computeClarityPct, computeRisk, computeScore, isReadyToSend } from "@/lib/score";
 import { TOPIC_INFO, TYPE_LABEL } from "@/lib/topics";
@@ -65,6 +67,8 @@ export default function Home() {
   const [tone, setTone] = useState<FinalTone>("standard");
   const [extracting, setExtracting] = useState(false);
   const [extractNotice, setExtractNotice] = useState("");
+  const [detectedLang, setDetectedLang] = useState<{ code: string; name: string } | null>(null);
+  const [outputLang, setOutputLang] = useState<AppLang>("en");
   const [draggingFile, setDraggingFile] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -81,6 +85,7 @@ export default function Home() {
   const [walkthroughOpen, setWalkthroughOpen] = useState(false);
   const [threePane, setThreePane] = useState(false);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const runRef = useRef<() => void>(() => {});
   const [questions, setQuestions] = useState<Question[]>([]);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [typed, setTyped] = useState<Record<string, string>>({});
@@ -174,10 +179,13 @@ export default function Home() {
   }
 
   function loadSample() {
-    setText(SAMPLES[sampleIdx % SAMPLES.length].text);
+    const nextText = SAMPLES[sampleIdx % SAMPLES.length].text;
+    setText(nextText);
     setError("");
     setFailedAction(null);
     setExtractNotice("");
+    setDetectedLang(null);
+    setOutputLang("en");
     setSampleIdx(sampleIdx + 1);
   }
 
@@ -213,6 +221,8 @@ export default function Home() {
     setError("");
     setFailedAction(null);
     setExtractNotice("");
+    setDetectedLang(null);
+    setOutputLang("en");
     setBase(null);
     setAnalysis(null);
     setShownText("");
@@ -257,11 +267,15 @@ export default function Home() {
     setError("");
     setFailedAction(null);
     setExtractNotice("");
+    setDetectedLang(null);
     if (rawFile.type === "text/plain" || /\.(txt|md)$/i.test(rawFile.name)) {
       try {
         const rawText = (await rawFile.text()).trim();
         if (!rawText) throw new Error("The uploaded text file is empty.");
-        setText(rawText.slice(0, 4000));
+        const trimmed = rawText.slice(0, 4000);
+        setText(trimmed);
+        const lang = detectScriptLanguage(trimmed);
+        setDetectedLang({ code: lang.code, name: lang.label });
         setExtractNotice(
           `Loaded ${rawFile.name}${rawText.length > 4000 ? " — trimmed to 4,000 characters" : ""}. Review below, then click Analyse request.`,
         );
@@ -282,9 +296,12 @@ export default function Home() {
       const form = new FormData();
       form.append("file", file);
       const res = await fetch("/api/extract", { method: "POST", body: form });
-      const data = await readJson<{ text: string; truncated?: boolean; sourceNote?: string }>(res);
+      const data = await readJson<{ text: string; truncated?: boolean; sourceNote?: string; language?: string; languageName?: string }>(res);
       if (!res.ok) throw new Error(data.error || "Could not read that file.");
       setText(data.text);
+      if (data.language && data.language !== "und") {
+        setDetectedLang({ code: data.language, name: data.languageName || data.language.toUpperCase() });
+      }
       const noteBits = [data.sourceNote || file.name];
       if (data.truncated) noteBits.push("trimmed to 4,000 characters");
       setExtractNotice(`Extracted from ${noteBits.join(" — ")}. Review below, then click Analyse request.`);
@@ -318,6 +335,7 @@ export default function Home() {
     setMergedReply(entry.mergedReply ?? "");
     setReplyTopics(entry.replyTopics ?? []);
     setTone(entry.tone === "whatsapp" || entry.tone === "email" ? entry.tone : "standard");
+    setOutputLang(toAppLang(entry.outputLang));
     setSnapshots(
       entry.snapshots?.length
         ? entry.snapshots
@@ -359,12 +377,12 @@ export default function Home() {
       const res = await fetch("/api/analyse", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ text, projectType: type }),
+        body: JSON.stringify({ text, projectType: type, outputLang }),
       });
       const data = await readJson<Analysis>(res);
       if (!res.ok) throw new Error(data.error || "Something went wrong.");
       const a = data as Analysis;
-      const b = buildBrief(a);
+      const b = buildBrief(a, outputLang);
       const nextId = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `draft-${Date.now()}`;
       setSessionId(nextId);
       setBase(a);
@@ -380,7 +398,7 @@ export default function Home() {
         analysis: a,
         fields: b.fields,
         checklist: b.checklist,
-        outOfScope: buildOutOfScope(b.fields, a.flags),
+        outOfScope: buildOutOfScope(b.fields, a.flags, outputLang),
         answeredTopics: [],
       });
       setSnapshots([origSnap]);
@@ -404,12 +422,12 @@ export default function Home() {
       const res = await fetch("/api/merge", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ request: shownText, reply, analysis: base }),
+        body: JSON.stringify({ request: shownText, reply, analysis: base, outputLang }),
       });
       const data = await readJson<Analysis>(res);
       if (!res.ok) throw new Error(data.error || "Something went wrong.");
       const m = data as Analysis;
-      const nb = buildBrief(m);
+      const nb = buildBrief(m, outputLang);
       const answeredNow = new Set<Topic>(m.items.filter((i) => i.origin === "reply" && i.label === "confirmed").map((i) => i.topic));
       const touched = new Set<Topic>([...replyTopics, ...answeredNow]);
       const prev = new Map(fields.map((f) => [f.key, f]));
@@ -428,15 +446,15 @@ export default function Home() {
           setChecklist(nextChecklist);
         }
       }
-      const nextEffectiveChecklist = checklistEdited ? nextChecklist : syncChecklistWithFields(nextChecklist, nextFields);
+      const nextEffectiveChecklist = checklistEdited ? nextChecklist : syncChecklistWithFields(nextChecklist, nextFields, outputLang);
       const nextQuestions = m.questions;
       const nextAnswers = Object.fromEntries(Object.entries(answers).filter(([id]) => nextQuestions.some((q) => q.id === id)));
       const nextAnswered = new Set<Topic>();
-      for (const q of nextQuestions) if (q.topic && nextAnswers[q.id] && nextAnswers[q.id] !== "Not sure") nextAnswered.add(q.topic);
-      for (const f of nextFields) if (f.value.trim() && f.value.trim() !== TBC) nextAnswered.add(f.key as Topic);
+      for (const q of nextQuestions) if (q.topic && nextAnswers[q.id] && nextAnswers[q.id] !== "Not sure" && nextAnswers[q.id] !== UI_STRINGS[outputLang].notSureLabel) nextAnswered.add(q.topic);
+      for (const f of nextFields) if (!isUnconfirmedValue(f.value)) nextAnswered.add(f.key as Topic);
       const nextOos = outOfScopeEdited
         ? customOutOfScope
-        : buildOutOfScope(nextFields, m.flags.filter((f) => !dismissed.includes(f.id)));
+        : buildOutOfScope(nextFields, m.flags.filter((f) => !dismissed.includes(f.id)), outputLang);
       setSnapshots((prevSnaps) =>
         appendBriefSnapshot(
           prevSnaps,
@@ -477,26 +495,29 @@ export default function Home() {
 
   function pick(q: Question, option: string) {
     setClientLink(null);
+    const notSure = UI_STRINGS[outputLang].notSureLabel;
+    const isSkipOpt = option === "Not sure" || option === notSure;
     if (answers[q.id] === option) {
       dropAnswer(q.id);
-      if (option !== "Not sure") restoreField(q.topic);
+      if (!isSkipOpt) restoreField(q.topic);
       return;
     }
     setNotes((n) => { const { [q.id]: _x, ...rest } = n; void _x; return rest; });
     setTyped((t) => ({ ...t, [q.id]: "" }));
     setAnswers({ ...answers, [q.id]: option });
     if (q.topic) {
-      if (option === "Not sure") restoreField(q.topic);
+      if (isSkipOpt) restoreField(q.topic);
       else setFields(fields.map((f) => (f.key === q.topic ? { ...f, value: option, note: NOTE_PICKED } : f)));
     }
   }
 
   function clearAnswer(q: Question) {
     setClientLink(null);
+    const notSure = UI_STRINGS[outputLang].notSureLabel;
     const had = answers[q.id];
     dropAnswer(q.id);
     setTyped((t) => ({ ...t, [q.id]: "" }));
-    if (had && had !== "Not sure") restoreField(q.topic);
+    if (had && had !== "Not sure" && had !== notSure) restoreField(q.topic);
   }
 
   function typeAnswer(q: Question, value: string) {
@@ -517,6 +538,7 @@ export default function Home() {
         body: JSON.stringify({
           projectType: analysis?.projectType ?? "other",
           answers: pending.map((q) => ({ id: q.id, topic: q.topic, question: q.question, answer: typed[q.id].trim() })),
+          outputLang,
         }),
       });
       const data = await readJson<{ results: AnswerResult[]; notice?: string }>(res);
@@ -534,7 +556,7 @@ export default function Home() {
         if (q.topic) nextFields = nextFields.map((f) => (f.key === q.topic ? { ...f, value: r.short, note: `${NOTE_TYPED}: \u201C${original}\u201D` } : f));
         for (const a of r.also) {
           const f = nextFields.find((x) => x.key === a.topic);
-          if (f && f.value === TBC) nextFields = nextFields.map((x) => (x.key === a.topic ? { ...x, value: a.value, note: NOTE_ALSO } : x));
+          if (f && isUnconfirmedValue(f.value)) nextFields = nextFields.map((x) => (x.key === a.topic ? { ...x, value: a.value, note: NOTE_ALSO } : x));
           if (f) {
             for (const other of questions) if (other.topic === a.topic && !nextAnswers[other.id]) nextAnswers[other.id] = a.value;
           }
@@ -547,12 +569,13 @@ export default function Home() {
       setTyped((t) => { const c = { ...t }; for (const r of results) c[r.id] = ""; return c; });
       if (analysis) {
         const nextAnswered = new Set<Topic>();
-        for (const q of questions) if (q.topic && nextAnswers[q.id] && nextAnswers[q.id] !== "Not sure") nextAnswered.add(q.topic);
-        for (const f of nextFields) if (f.value.trim() && f.value.trim() !== TBC) nextAnswered.add(f.key as Topic);
-        const nextChecklist = checklistEdited ? checklist : syncChecklistWithFields(checklist, nextFields);
+        const notSure = UI_STRINGS[outputLang].notSureLabel;
+        for (const q of questions) if (q.topic && nextAnswers[q.id] && nextAnswers[q.id] !== "Not sure" && nextAnswers[q.id] !== notSure) nextAnswered.add(q.topic);
+        for (const f of nextFields) if (!isUnconfirmedValue(f.value)) nextAnswered.add(f.key as Topic);
+        const nextChecklist = checklistEdited ? checklist : syncChecklistWithFields(checklist, nextFields, outputLang);
         const nextOos = outOfScopeEdited
           ? customOutOfScope
-          : buildOutOfScope(nextFields, visible?.flags ?? analysis.flags);
+          : buildOutOfScope(nextFields, visible?.flags ?? analysis.flags, outputLang);
         setSnapshots((prevSnaps) =>
           appendBriefSnapshot(
             prevSnaps,
@@ -599,12 +622,30 @@ export default function Home() {
     showToast(`Settled ${TOPIC_INFO[item.topic].label}`);
   }
 
+  const detectedPromptLang: AppLang = useMemo(() => {
+    if (text.trim().length < 5) return "en";
+    const byText = toAppLang(detectScriptLanguage(text).code);
+    if (byText !== "en") return byText;
+    if (detectedLang?.code) {
+      const fromUpload = toAppLang(detectedLang.code);
+      if (fromUpload !== "en") return fromUpload;
+    }
+    return "en";
+  }, [text, detectedLang]);
+
+  useEffect(() => {
+    if (outputLang !== "en" && detectedPromptLang !== outputLang && !analysis) {
+      setOutputLang("en");
+    }
+  }, [detectedPromptLang, outputLang, analysis]);
+
   const answeredTopics = useMemo(() => {
     const t = new Set<Topic>();
-    for (const q of questions) if (q.topic && answers[q.id] && answers[q.id] !== "Not sure") t.add(q.topic);
-    for (const f of fields) if (f.value.trim() && f.value.trim() !== TBC) t.add(f.key as Topic);
+    const notSure = UI_STRINGS[outputLang].notSureLabel;
+    for (const q of questions) if (q.topic && answers[q.id] && answers[q.id] !== "Not sure" && answers[q.id] !== notSure) t.add(q.topic);
+    for (const f of fields) if (!isUnconfirmedValue(f.value)) t.add(f.key as Topic);
     return [...t];
-  }, [questions, answers, fields]);
+  }, [questions, answers, fields, outputLang]);
 
   const visible = useMemo(
     () => (analysis ? { ...analysis, flags: analysis.flags.filter((f) => !dismissed.includes(f.id)) } : null),
@@ -619,21 +660,22 @@ export default function Home() {
     [visible, answeredTopics, fields],
   );
   const risk = useMemo(
-    () => (visible ? computeRisk(visible, answeredTopics, fields) : null),
-    [visible, answeredTopics, fields],
+    () => (visible ? computeRisk(visible, answeredTopics, fields, outputLang) : null),
+    [visible, answeredTopics, fields, outputLang],
   );
   const readyToSend = useMemo(
     () => (visible ? isReadyToSend(visible.items, visible.projectType, answeredTopics, fields) : false),
     [visible, answeredTopics, fields],
   );
-  const openQuestions = questions.filter((q) => !answers[q.id] || answers[q.id] === "Not sure");
+  const ui = UI_STRINGS[outputLang];
+  const openQuestions = questions.filter((q) => !answers[q.id] || answers[q.id] === "Not sure" || answers[q.id] === ui.notSureLabel);
   const effectiveChecklist = useMemo(
-    () => (checklistEdited ? checklist : syncChecklistWithFields(checklist, fields)),
-    [checklist, checklistEdited, fields],
+    () => (checklistEdited ? checklist : syncChecklistWithFields(checklist, fields, outputLang)),
+    [checklist, checklistEdited, fields, outputLang],
   );
   const autoOutOfScope = useMemo(
-    () => (visible ? buildOutOfScope(fields, visible.flags) : ""),
-    [fields, visible],
+    () => (visible ? buildOutOfScope(fields, visible.flags, outputLang) : ""),
+    [fields, visible, outputLang],
   );
   const outOfScope = outOfScopeEdited ? customOutOfScope : autoOutOfScope;
   const hasScore = Boolean(score);
@@ -655,6 +697,25 @@ export default function Home() {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
   }, []);
+
+  runRef.current = () => {
+    if (text.trim().length >= 5 && !loading && !extracting) {
+      void run();
+    }
+  };
+
+  useEffect(() => {
+    const onGlobalKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      if (step !== 1 || threePane || historyOpen) return;
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "Enter" || e.code === "Enter" || e.key === "NumpadEnter")) {
+        e.preventDefault();
+        runRef.current();
+      }
+    };
+    window.addEventListener("keydown", onGlobalKey);
+    return () => window.removeEventListener("keydown", onGlobalKey);
+  }, [step, threePane, historyOpen]);
 
   useEffect(() => {
     if (!sessionId || !base || !analysis || !hasScore) return;
@@ -684,13 +745,14 @@ export default function Home() {
       mergedReply,
       replyTopics,
       tone,
+      outputLang,
       snapshots,
     });
     setHistory(updated);
   }, [
     sessionId, base, analysis, hasScore, clarityPct, step, text, shownText, type,
     fields, baseFields, effectiveChecklist, checklistEdited, outOfScope, outOfScopeEdited,
-    questions, answers, typed, notes, dismissed, mergedReply, replyTopics, tone, snapshots,
+    questions, answers, typed, notes, dismissed, mergedReply, replyTopics, tone, outputLang, snapshots,
   ]);
 
   function saveManualSnapshot(note?: string) {
@@ -717,6 +779,7 @@ export default function Home() {
       baseUrl,
       projectType: analysis.projectType,
       questions: openQuestions,
+      lang: outputLang,
       context: shownText,
       includeContext,
     });
@@ -746,7 +809,7 @@ export default function Home() {
   );
 
   return (
-    <main className={`mx-auto max-w-7xl px-4 py-3 sm:px-6 ${analysis ? "pb-20 sm:pb-3" : ""}`}>
+    <main className={`mx-auto max-w-7xl px-4 py-2 sm:px-6 ${analysis ? "pb-20 sm:pb-2" : ""}`}>
       {toast && (
         <div
           role="status"
@@ -756,10 +819,14 @@ export default function Home() {
           {toast}
         </div>
       )}
-      <header className="mb-2.5 flex items-center justify-between gap-3">
+      <header className="glass-nav mb-2.5 flex flex-wrap items-center justify-between gap-3 px-4 py-2 print:mb-2 print:border-0 print:px-0 print:py-0">
         <div className="flex flex-wrap items-baseline gap-x-3">
-          <h1 className="text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl">BriefReady</h1>
-          <p className="muted text-xs sm:text-sm print:hidden">Turn a vague client request into a clear brief.</p>
+          {!(threePane && analysis) && step === 1 ? (
+            <span className="font-display text-lg font-extrabold tracking-tight sm:text-xl">BriefReady</span>
+          ) : (
+            <h1 className="text-2xl font-extrabold leading-tight tracking-tight sm:text-3xl">BriefReady</h1>
+          )}
+          <p className="muted hidden text-xs sm:inline sm:text-sm print:hidden">Turn a vague client request into a clear brief.</p>
           <p className="hidden text-sm print:block">Project brief (draft). Fields marked &ldquo;To be confirmed&rdquo; were not stated in the request.</p>
         </div>
         <div className="flex items-center gap-2 print:hidden">
@@ -769,6 +836,15 @@ export default function Home() {
           <ThemeToggle />
         </div>
       </header>
+
+      {!(threePane && analysis) && step === 1 && (
+        <section aria-label="Overview" className="mb-2.5 px-1 pt-0.5 text-center sm:mb-3 print:hidden">
+          <h1 className="text-2xl font-extrabold leading-tight tracking-tight sm:text-4xl">BriefReady</h1>
+          <p className="muted mx-auto mt-1 max-w-2xl text-sm sm:text-base">
+            Turn messy WhatsApp messages, screenshots, and PDFs into a structured, quote-backed project brief in four steps.
+          </p>
+        </section>
+      )}
 
       <HistoryPanel
         open={historyOpen}
@@ -795,7 +871,8 @@ export default function Home() {
         onSaveSnapshot={saveManualSnapshot}
       />
 
-      {!(threePane && analysis) && <Stepper step={step} unlocked={!!analysis} onGo={goToStep} />}
+      <div id="workflow">
+      {!(threePane && analysis) && <Stepper step={step} unlocked={!!analysis} onGo={goToStep} lang={outputLang} />}
 
       {analysis && risk && (
         <StickyStatusBar
@@ -809,12 +886,13 @@ export default function Home() {
       )}
 
       {!(threePane && analysis) && step === 1 && (
+        <>
         <section className="card" aria-label="Paste a request">
           {walkthroughOpen && (
             <div
               role="region"
               aria-label="Quick start guide"
-              className="mb-3 flex flex-wrap items-start justify-between gap-2 rounded-lg border border-zinc-300 bg-zinc-50 p-2.5 text-xs dark:border-zinc-700 dark:bg-zinc-950"
+              className="glass-sub mb-3 flex flex-wrap items-start justify-between gap-2 p-3 text-[13px]"
             >
               <div>
                 <p className="font-bold">How this works:</p>
@@ -825,9 +903,14 @@ export default function Home() {
               <button type="button" onClick={dismissWalkthrough} className="btn-ghost btn-sm">Got it</button>
             </div>
           )}
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
-            <label htmlFor="request" className="text-sm font-bold">Paste the client&rsquo;s request</label>
-            <div className="flex items-center gap-2">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <label htmlFor="request" className="text-[15px] font-bold">Paste the client&rsquo;s request</label>
+            <div className="flex flex-wrap items-center gap-2">
+              {detectedLang && (
+                <span data-testid="detected-language" className="tag tag-plain !px-2 !py-0.5 !text-[11px]">
+                  Language: {detectedLang.name} ({detectedLang.code})
+                </span>
+              )}
               <input
                 ref={fileInputRef}
                 type="file"
@@ -865,23 +948,29 @@ export default function Home() {
               id="request"
               value={text}
               onChange={(e) => {
-                setText(e.target.value);
+                const nextVal = e.target.value;
+                setText(nextVal);
+                if (detectedLang) setDetectedLang(null);
+                const detectedNow = nextVal.trim().length >= 5 ? toAppLang(detectScriptLanguage(nextVal).code) : "en";
+                if (outputLang !== "en" && detectedNow !== outputLang) {
+                  setOutputLang("en");
+                }
                 if (error) {
                   setError("");
                   setFailedAction(null);
                 }
               }}
               onKeyDown={(e) => {
-                if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && text.trim().length >= 5 && !loading && !extracting) {
+                if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "Enter" || e.code === "Enter" || e.key === "NumpadEnter") && text.trim().length >= 5 && !loading && !extracting) {
                   e.preventDefault();
                   void run();
                 }
               }}
               readOnly={loading || extracting}
-              rows={7}
+              rows={6}
               maxLength={4000}
               placeholder="Paste text here, or drop a WhatsApp screenshot, PDF, or voice note. Example: Hi, need a modern website for my bakery, simple, with online ordering. Want it ASAP. Budget is flexible."
-              className="field prompt-glow min-h-[175px] resize-none !rounded-xl lg:min-h-[215px]"
+              className="field prompt-glow min-h-[160px] resize-none !rounded-xl lg:min-h-[195px]"
             />
             {(extracting || loading) && (
               <LoadingAnimation
@@ -897,7 +986,7 @@ export default function Home() {
           </div>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <label htmlFor="ptype" className="text-xs font-bold">Project type</label>
+              <label htmlFor="ptype" className="text-[13px] font-bold">Project type</label>
               <select id="ptype" value={type} onChange={(e) => setType(e.target.value as ProjectType | "auto")} className="field !w-auto">
                 <option value="auto">Auto-detect</option>
                 {Object.entries(TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -910,7 +999,49 @@ export default function Home() {
               </button>
             </div>
           </div>
-          <p className="muted mt-1.5 hidden text-[11px] sm:block">Tip: Press Ctrl+Enter to analyse quickly.</p>
+          {detectedPromptLang !== "en" && (
+            <div
+              role="region"
+              aria-label="Language choice"
+              className="glass-sub mt-3 flex flex-wrap items-center justify-between gap-2 p-3 text-[13px]"
+            >
+              <div>
+                <p className="font-bold">
+                  We detected {LANG_LABELS[detectedPromptLang].english} ({LANG_LABELS[detectedPromptLang].native}) in your request.
+                </p>
+                <p className="muted mt-0.5">
+                  Would you like the review, follow-up questions, and final brief in {LANG_LABELS[detectedPromptLang].english} or in English?
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  aria-pressed={outputLang === detectedPromptLang}
+                  onClick={() => setOutputLang(detectedPromptLang)}
+                  className={`min-h-[44px] rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors sm:min-h-0 ${
+                    outputLang === detectedPromptLang
+                      ? "border-ink bg-ink text-white dark:border-ink-pale dark:bg-ink-pale dark:text-ink"
+                      : "btn-ghost !py-1.5 !text-xs"
+                  }`}
+                >
+                  Continue in {LANG_LABELS[detectedPromptLang].english} ({LANG_LABELS[detectedPromptLang].native})
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={outputLang === "en"}
+                  onClick={() => setOutputLang("en")}
+                  className={`min-h-[44px] rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors sm:min-h-0 ${
+                    outputLang === "en"
+                      ? "border-ink bg-ink text-white dark:border-ink-pale dark:bg-ink-pale dark:text-ink"
+                      : "btn-ghost !py-1.5 !text-xs"
+                  }`}
+                >
+                  Continue in English
+                </button>
+              </div>
+            </div>
+          )}
+          <p className="muted mt-1.5 hidden text-xs sm:block">Tip: Press Ctrl+Enter to analyse quickly.</p>
           {extractNotice && <p role="status" aria-live="polite" className="notice mt-2 bg-green-50 text-xs text-green-800 dark:bg-green-950 dark:text-green-300">{extractNotice}</p>}
           {error && (
             <div role="alert" className="notice mt-2 flex flex-wrap items-center justify-between gap-2 bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300">
@@ -939,10 +1070,80 @@ export default function Home() {
             </p>
           )}
         </section>
+
+        <section id="features" aria-label="Core capabilities" className="mt-5 grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 print:hidden">
+          <article className="glass-feature">
+            <div className="mb-2 inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/60 bg-white/70 text-ink dark:border-white/20 dark:bg-white/10 dark:text-ink-pale">
+              <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M3.5 5.5h7M7 3.5v2m-2 0c.3 2.5 1.8 4.7 4 6m-1.8-6c-.4 2.4-1.8 4.6-3.7 6m6.5 4 2.5-6.5L15 15.5m-4.2-2h3.4" />
+              </svg>
+            </div>
+            <h2 className="text-[15px] font-extrabold">Multi-language support</h2>
+            <p className="muted mt-1 text-[13.5px] leading-relaxed">
+              Understands English, Hindi/Hinglish, Marathi, Tamil, and Bengali (native script or Romanized) with one-tap full UI switching.
+            </p>
+          </article>
+          <article className="glass-feature">
+            <div className="mb-2 inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/60 bg-white/70 text-ink dark:border-white/20 dark:bg-white/10 dark:text-ink-pale">
+              <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 10.5 8 14l7.5-8" />
+              </svg>
+            </div>
+            <h2 className="text-[15px] font-extrabold">Word-for-word verification</h2>
+            <p className="muted mt-1 text-[13.5px] leading-relaxed">
+              Every confirmed detail, vague flag, and conflict warning quotes the client&rsquo;s exact words. Unverified AI output is dropped.
+            </p>
+          </article>
+          <article className="glass-feature">
+            <div className="mb-2 inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/60 bg-white/70 text-ink dark:border-white/20 dark:bg-white/10 dark:text-ink-pale">
+              <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 3.5h5.5L15 7v9.5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-12a1 1 0 0 1 1-1Zm5 0V7h3.5M7.5 11h5M7.5 14h3.5" />
+              </svg>
+            </div>
+            <h2 className="text-[15px] font-extrabold">Screenshots, PDFs &amp; voice</h2>
+            <p className="muted mt-1 text-[13.5px] leading-relaxed">
+              Upload WhatsApp chat screenshots, PDF specs, or audio notes to extract text in the original script before building your brief.
+            </p>
+          </article>
+          <article className="glass-feature">
+            <div className="mb-2 inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/60 bg-white/70 text-ink dark:border-white/20 dark:bg-white/10 dark:text-ink-pale">
+              <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M8.5 11.5 11.5 8.5M7 9l-2 2a2.8 2.8 0 0 0 4 4l2-2M13 11l2-2a2.8 2.8 0 0 0-4-4l-2 2" />
+              </svg>
+            </div>
+            <h2 className="text-[15px] font-extrabold">Zero-storage client link</h2>
+            <p className="muted mt-1 text-[13.5px] leading-relaxed">
+              Share prioritized questions in a compressed URL fragment. Clients reply on any device with no login or server database.
+            </p>
+          </article>
+          <article className="glass-feature">
+            <div className="mb-2 inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/60 bg-white/70 text-ink dark:border-white/20 dark:bg-white/10 dark:text-ink-pale">
+              <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h12M4 10h8M4 14h6m5-1 2 2 3-3" />
+              </svg>
+            </div>
+            <h2 className="text-[15px] font-extrabold">Scope-creep diff &amp; exclusions</h2>
+            <p className="muted mt-1 text-[13.5px] leading-relaxed">
+              Track local revision snapshots, spot scope added after the first request, and auto-populate what is excluded until agreed.
+            </p>
+          </article>
+          <article className="glass-feature">
+            <div className="mb-2 inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/60 bg-white/70 text-ink dark:border-white/20 dark:bg-white/10 dark:text-ink-pale">
+              <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 5.5h11a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H8l-3.5 2.5V6.5a1 1 0 0 1 1-1Z" />
+              </svg>
+            </div>
+            <h2 className="text-[15px] font-extrabold">Tones, clarity score &amp; exports</h2>
+            <p className="muted mt-1 text-[13.5px] leading-relaxed">
+              Live clarity % and ready-to-send checks, Standard / WhatsApp / Email message tones, Markdown export, and side-by-side workspace.
+            </p>
+          </article>
+        </section>
+      </>
       )}
 
       {!(threePane && analysis) && step === 2 && analysis && visible && score && risk && (
-        <div className="space-y-3">
+        <div className="space-y-2">
           {analysis.notice && <p className="notice bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-200">{analysis.notice}</p>}
           {analysis.dropped > 0 && (
             <p className="notice bg-zinc-100 text-xs text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
@@ -950,21 +1151,21 @@ export default function Home() {
             </p>
           )}
 
-          <section className="card" aria-label="Summary">
+          <section className="card !p-3 sm:!p-3.5" aria-label="Summary">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="mr-1 text-sm font-extrabold sm:text-base">What needs fixing</h2>
-              <span className="tag tag-plain !px-2 !py-0.5 !text-xs">{TYPE_LABEL[analysis.projectType]}</span>
+              <h2 className="mr-1 text-sm font-extrabold sm:text-base">{ui.reviewHeading}</h2>
+              <span className="tag tag-plain !px-2 !py-0.5 !text-xs">{TYPE_LABEL_BY_LANG[outputLang][analysis.projectType]}</span>
               {visible.flags.length > 0 && (
                 <button type="button" onClick={() => setShowFlags(!showFlags)} className="ml-auto text-xs font-bold underline" aria-expanded={showFlags}>
                   {showFlags ? "Hide conflicts" : `Show conflicts (${visible.flags.length})`}
                 </button>
               )}
             </div>
-            <p className="muted mt-1 text-xs" aria-label="Scope risk reason">{risk.reason}</p>
-            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
-              <span className="tag tag-unclear"><StatusIcon kind="warn" />{counts.unclear} unclear</span>
-              <span className="tag tag-missing"><StatusIcon kind="bad" />{counts.missing} missing</span>
-              <span className="tag tag-confirmed"><StatusIcon kind="ok" />{counts.confirmed} already clear</span>
+            <p className="muted mt-1 text-[13px]" aria-label="Scope risk reason">{risk.reason}</p>
+            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[13px]">
+              <span className="tag tag-unclear"><StatusIcon kind="warn" />{counts.unclear} {ui.unclearTag.toLowerCase()}</span>
+              <span className="tag tag-missing"><StatusIcon kind="bad" />{counts.missing} {ui.missingTag.toLowerCase()}</span>
+              <span className="tag tag-confirmed"><StatusIcon kind="ok" />{counts.confirmed} {ui.confirmedTag.toLowerCase()}</span>
               <span className="muted sm:ml-auto">
                 Yellow words in the request are vague. Tap one to settle it.
               </span>
@@ -973,31 +1174,31 @@ export default function Home() {
           </section>
 
           <div className="grid min-w-0 gap-3 lg:grid-cols-12">
-            <section className="card flex min-w-0 flex-col lg:col-span-5 lg:h-[calc(100vh-270px)] lg:min-h-[300px]" aria-label="Original request">
-              <h2 className="mb-2 shrink-0 text-sm font-extrabold">Original request</h2>
+            <section className={`card flex min-w-0 flex-col lg:col-span-5 ${analysis.notice || analysis.dropped > 0 ? "lg:h-[calc(100vh-385px)] lg:min-h-[200px]" : "lg:h-[calc(100vh-335px)] lg:min-h-[240px]"}`} aria-label="Original request">
+              <h2 className="mb-2 shrink-0 text-sm font-extrabold">{ui.originalHeading}</h2>
               <div className="min-h-0 flex-1 lg:overflow-y-auto lg:pr-1">
-                <HighlightedText text={shownText} items={analysis.items.filter((i) => i.origin !== "reply")} activeId={activeId} onSelect={select} onClarify={clarifyHighlight} />
+                <HighlightedText text={shownText} items={analysis.items.filter((i) => i.origin !== "reply")} activeId={activeId} onSelect={select} onClarify={clarifyHighlight} lang={outputLang} />
               </div>
             </section>
-            <section className="card flex min-w-0 flex-col lg:col-span-7 lg:h-[calc(100vh-270px)] lg:min-h-[300px]" aria-label="Problems found">
-              <h2 className="mb-2 shrink-0 text-sm font-extrabold">Problems found</h2>
+            <section className={`card flex min-w-0 flex-col lg:col-span-7 ${analysis.notice || analysis.dropped > 0 ? "lg:h-[calc(100vh-385px)] lg:min-h-[200px]" : "lg:h-[calc(100vh-335px)] lg:min-h-[240px]"}`} aria-label="Problems found">
+              <h2 className="mb-2 shrink-0 text-sm font-extrabold">{ui.problemsHeading}</h2>
               <div className="min-h-0 flex-1 lg:overflow-y-auto lg:pr-1">
-                <ReviewList items={analysis.items} activeId={activeId} onSelect={select} />
+                <ReviewList items={analysis.items} activeId={activeId} onSelect={select} lang={outputLang} />
               </div>
             </section>
           </div>
 
-          {stepNav({ label: "Edit request", to: 1 }, { label: "Next: clarify", to: 3 })}
+          {stepNav({ label: ui.editRequestBtn, to: 1 }, { label: ui.nextClarifyBtn, to: 3 })}
         </div>
       )}
 
       {!(threePane && analysis) && step === 3 && analysis && (
-        <div className="space-y-3">
+        <div className="space-y-2">
           <div className="grid min-w-0 gap-3 lg:grid-cols-12">
-            <section className="card flex min-w-0 flex-col lg:col-span-8 lg:h-[calc(100vh-170px)] lg:min-h-[380px]" aria-label="Still to decide">
+            <section className="card flex min-w-0 flex-col lg:col-span-8 lg:h-[calc(100vh-250px)] lg:min-h-[280px]" aria-label="Still to decide">
               <div className="mb-2 shrink-0">
-                <h2 className="text-base font-extrabold">Let&rsquo;s clear it up ({questions.length})</h2>
-                <p className="muted text-xs">Most important first. Tap an answer, or type it in your own words and we&rsquo;ll tidy it up.</p>
+                <h2 className="text-base font-extrabold">{ui.clarifyHeading} ({questions.length})</h2>
+                <p className="muted text-[13px]">{ui.clarifySubtitle}</p>
                 {applyError && <p role="alert" className="notice mt-2 bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300">{applyError}</p>}
                 {applyNotice && <p className="notice mt-2 bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-200">{applyNotice}</p>}
               </div>
@@ -1011,40 +1212,43 @@ export default function Home() {
                   onPick={pick}
                   onType={typeAnswer}
                   onClear={clearAnswer}
+                  lang={outputLang}
                 />
               </div>
               <div className="mt-2.5 flex shrink-0 flex-wrap items-center gap-2 border-t border-zinc-200 pt-2.5 dark:border-zinc-800">
                 <button type="button" onClick={applyTyped} disabled={applying || !questions.some((q) => (typed[q.id] ?? "").trim())} className="btn">
-                  {applying ? "Tidying..." : "Use my typed answers"}
+                  {applying ? "Tidying..." : ui.useTypedBtn}
                 </button>
-                <CopyButton label="Copy questions" ghost getText={() => questionsToText(openQuestions)} disabled={openQuestions.length === 0} />
+                <CopyButton label={ui.copyQuestionsBtn} ghost getText={() => questionsToText(openQuestions, outputLang)} disabled={openQuestions.length === 0} />
               </div>
             </section>
 
-            <div className="min-w-0 space-y-3 lg:col-span-4 lg:max-h-[calc(100vh-170px)] lg:overflow-y-auto lg:pr-1">
+            <div className="min-w-0 space-y-3 lg:col-span-4 lg:max-h-[calc(100vh-250px)] lg:overflow-y-auto lg:pr-1">
               <AskClient
                 openCount={openQuestions.length}
-                getEmail={() => questionsAsEmail(analysis, openQuestions)}
-                getChat={() => questionsAsChat(openQuestions)}
+                getEmail={() => questionsAsEmail(analysis, openQuestions, outputLang)}
+                getChat={() => questionsAsChat(openQuestions, outputLang)}
                 hasContext={Boolean(shownText)}
                 linkResult={clientLink}
                 onCreateLink={createClientLink}
+                lang={outputLang}
               />
               <ReplyMerge
                 reply={reply} setReply={setReply} onMerge={merge} merging={merging} error={mergeError}
                 changes={analysis.changes ?? []} mergedReply={mergedReply}
                 replyItems={analysis.items.filter((i) => i.origin === "reply")}
                 activeId={activeId} onSelect={select}
+                lang={outputLang}
               />
             </div>
           </div>
-          {stepNav({ label: "Back to review", to: 2 }, { label: "Next: see the draft", to: 4 })}
+          {stepNav({ label: ui.backReviewBtn, to: 2 }, { label: ui.nextDraftBtn, to: 4 })}
         </div>
       )}
 
       {!(threePane && analysis) && step === 4 && analysis && (
         <div
-          className="space-y-3"
+          className="space-y-2"
           onKeyDown={(e) => {
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
               if (e.shiftKey && redoStack.length) {
@@ -1061,23 +1265,23 @@ export default function Home() {
           }}
         >
           <div className="grid min-w-0 gap-3 lg:grid-cols-12 print:block">
-            <section className="card flex min-w-0 flex-col lg:col-span-7 lg:h-[calc(100vh-170px)] lg:min-h-[380px] print:h-auto print:overflow-visible" aria-label="Draft brief">
+            <section className="card flex min-w-0 flex-col lg:col-span-7 lg:h-[calc(100vh-250px)] lg:min-h-[280px] print:h-auto print:overflow-visible" aria-label="Draft brief">
               <div className="mb-2.5 flex shrink-0 flex-wrap items-center justify-between gap-2">
-                <h2 className="text-base font-extrabold">Your draft brief</h2>
+                <h2 className="text-base font-extrabold">{ui.draftHeading}</h2>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button type="button" onClick={undoBrief} disabled={!undoStack.length} className="btn-link" title="Undo (Ctrl+Z)">Undo</button>
                   <button type="button" onClick={redoBrief} disabled={!redoStack.length} className="btn-link" title="Redo (Ctrl+Shift+Z)">Redo</button>
                   <button type="button" onClick={() => saveManualSnapshot()} className="btn-ghost btn-sm print:hidden">
-                    {snapshotFeedback || "Save snapshot"}
+                    {snapshotFeedback || ui.saveSnapshotBtn}
                   </button>
-                  <CopyButton label="Copy brief" ghost getText={() => briefToText(analysis, fields, outOfScope)} />
+                  <CopyButton label={ui.copyBriefBtn} ghost getText={() => briefToText(analysis, fields, outOfScope, outputLang)} />
                 </div>
               </div>
               <div className="min-h-0 flex-1 space-y-3 lg:overflow-y-auto lg:pr-1 print:overflow-visible">
                 <div className="grid gap-2 sm:grid-cols-2">
                   {fields.map((f, idx) => (
                     <div key={f.key}>
-                      <label htmlFor={`f-${f.key}`} className="mb-0.5 block text-xs font-bold">{f.label}</label>
+                      <label htmlFor={`f-${f.key}`} className="mb-0.5 block text-[13px] font-bold">{f.label}</label>
                       <AutoTextarea
                         id={`f-${f.key}`}
                         value={f.value}
@@ -1085,16 +1289,16 @@ export default function Home() {
                           pushUndoSnapshot();
                           setFields(fields.map((x, j) => (j === idx ? { ...x, value: e.target.value } : x)));
                         }}
-                        className={`field !text-[13px] !leading-snug ${f.value === TBC ? "text-red-700 dark:text-red-400" : ""}`}
+                        className={`field !text-sm !leading-snug ${isUnconfirmedValue(f.value) ? "text-red-700 dark:text-red-400" : ""}`}
                       />
-                      {f.note && <p className="muted text-[11px]">{f.note}</p>}
+                      {f.note && <p className="muted text-xs">{f.note}</p>}
                     </div>
                   ))}
                 </div>
                 <div>
                   <div className="mb-1 flex items-center justify-between gap-2">
-                    <h3 className="text-sm font-extrabold">Deliverables checklist</h3>
-                    <CopyButton label="Copy checklist" ghost getText={() => `DELIVERABLES CHECKLIST\n${effectiveChecklist}`} />
+                    <h3 className="text-sm font-extrabold">{ui.checklistHeading}</h3>
+                    <CopyButton label={ui.copyChecklistBtn} ghost getText={() => `${ui.checklistHeading.toUpperCase()}\n${effectiveChecklist}`} />
                   </div>
                   <AutoTextarea
                     aria-label="Deliverables checklist"
@@ -1110,7 +1314,7 @@ export default function Home() {
                 <div>
                   <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <h3 className="text-sm font-extrabold">Not included unless added separately</h3>
+                      <h3 className="text-sm font-extrabold">{ui.exclusionsHeading}</h3>
                       {outOfScopeEdited && (
                         <button
                           type="button"
@@ -1125,7 +1329,7 @@ export default function Home() {
                         </button>
                       )}
                     </div>
-                    <CopyButton label="Copy exclusions" ghost getText={() => `NOT INCLUDED UNLESS ADDED SEPARATELY\n${outOfScope}`} />
+                    <CopyButton label={ui.copyExclusionsBtn} ghost getText={() => `${ui.exclusionsHeading.toUpperCase()}\n${outOfScope}`} />
                   </div>
                   <AutoTextarea
                     aria-label="Not included unless added separately"
@@ -1137,31 +1341,33 @@ export default function Home() {
                     }}
                     className="field min-h-[76px] !text-[13px] !leading-snug"
                   />
-                  <p className="muted mt-1 text-[11px]">Auto-filled from unresolved &ldquo;To be confirmed&rdquo; items and flagged scope conflicts.</p>
+                  <p className="muted mt-1 text-[11px]">Auto-filled from unresolved &ldquo;{TBC_BY_LANG[outputLang]}&rdquo; items and flagged scope conflicts.</p>
                 </div>
               </div>
             </section>
 
-            <div className="flex min-w-0 flex-col gap-3 lg:col-span-5 lg:h-[calc(100vh-170px)] lg:min-h-[380px] print:mt-4 print:h-auto">
+            <div className="flex min-w-0 flex-col gap-2.5 lg:col-span-5 lg:h-[calc(100vh-250px)] lg:min-h-[280px] print:mt-4 print:h-auto">
               <div className="flex min-h-0 flex-1 flex-col [&>section]:flex-1">
                 <BeforeAfter
                   before={shownText}
-                  after={finalMessage(analysis, fields, tone)}
+                  after={finalMessage(analysis, fields, tone, outputLang)}
                   tone={tone}
                   onToneChange={setTone}
+                  lang={outputLang}
                 />
               </div>
               <div className="shrink-0">
                 <ExportPanel
-                  getScope={() => scopeSummary(analysis, fields)}
-                  getMarkdown={() => briefToMarkdown(analysis, fields, effectiveChecklist, openQuestions, outOfScope)}
+                  getScope={() => scopeSummary(analysis, fields, outputLang)}
+                  getMarkdown={() => briefToMarkdown(analysis, fields, effectiveChecklist, openQuestions, outOfScope, outputLang)}
+                  lang={outputLang}
                 />
               </div>
             </div>
           </div>
           <div className="flex items-center justify-between gap-2 print:hidden">
-            <button type="button" onClick={() => goToStep(3)} className="btn-ghost">Back to clarify</button>
-            <button type="button" onClick={startFresh} className="btn">New request</button>
+            <button type="button" onClick={() => goToStep(3)} className="btn-ghost">{ui.backClarifyBtn}</button>
+            <button type="button" onClick={startFresh} className="btn">{ui.newRequestBtn}</button>
           </div>
         </div>
       )}
@@ -1170,7 +1376,7 @@ export default function Home() {
         <section aria-label="Three-pane workspace" className="hidden gap-3 xl:grid xl:grid-cols-12">
           <div className="card flex h-[calc(100vh-165px)] min-w-0 flex-col xl:col-span-4">
             <div className="mb-2 flex shrink-0 items-center justify-between gap-2">
-              <h2 className="text-sm font-extrabold">1. Original request</h2>
+              <h2 className="text-sm font-extrabold">1. {ui.originalHeading}</h2>
               {visible.flags.length > 0 && (
                 <button type="button" onClick={() => setShowFlags(!showFlags)} className="text-xs font-bold underline">
                   {showFlags ? "Hide conflicts" : `Conflicts (${visible.flags.length})`}
@@ -1184,7 +1390,7 @@ export default function Home() {
           </div>
 
           <div className="card flex h-[calc(100vh-165px)] min-w-0 flex-col xl:col-span-4">
-            <h2 className="mb-2 shrink-0 text-sm font-extrabold">2. Review &amp; clarify ({openQuestions.length} open)</h2>
+            <h2 className="mb-2 shrink-0 text-sm font-extrabold">2. {ui.steps[1]} &amp; {ui.steps[2]} ({openQuestions.length} open)</h2>
             <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
               <QuestionsPanel
                 questions={questions}
@@ -1195,31 +1401,34 @@ export default function Home() {
                 onPick={pick}
                 onType={typeAnswer}
                 onClear={clearAnswer}
+                lang={outputLang}
               />
               <AskClient
                 openCount={openQuestions.length}
-                getEmail={() => questionsAsEmail(analysis, openQuestions)}
-                getChat={() => questionsAsChat(openQuestions)}
+                getEmail={() => questionsAsEmail(analysis, openQuestions, outputLang)}
+                getChat={() => questionsAsChat(openQuestions, outputLang)}
                 hasContext={Boolean(shownText)}
                 linkResult={clientLink}
                 onCreateLink={createClientLink}
+                lang={outputLang}
               />
               <ReplyMerge
                 reply={reply} setReply={setReply} onMerge={merge} merging={merging} error={mergeError}
                 changes={analysis.changes ?? []} mergedReply={mergedReply}
                 replyItems={analysis.items.filter((i) => i.origin === "reply")}
                 activeId={activeId} onSelect={select}
+                lang={outputLang}
               />
             </div>
           </div>
 
           <div className="card flex h-[calc(100vh-165px)] min-w-0 flex-col xl:col-span-4">
             <div className="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-1.5">
-              <h2 className="text-sm font-extrabold">3. Live draft</h2>
+              <h2 className="text-sm font-extrabold">{outputLang === "en" ? "3. Live draft" : `3. ${ui.steps[3]}`}</h2>
               <div className="flex flex-wrap gap-1.5">
                 <button type="button" onClick={undoBrief} disabled={!undoStack.length} className="btn-ghost btn-sm">Undo</button>
                 <button type="button" onClick={() => saveManualSnapshot()} className="btn-ghost btn-sm">{snapshotFeedback || "Snapshot"}</button>
-                <CopyButton label="Copy brief" ghost getText={() => briefToText(analysis, fields, outOfScope)} />
+                <CopyButton label={ui.copyBriefBtn} ghost getText={() => briefToText(analysis, fields, outOfScope, outputLang)} />
               </div>
             </div>
             <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-1">
@@ -1233,11 +1442,11 @@ export default function Home() {
                       pushUndoSnapshot();
                       setFields(fields.map((x, j) => (j === idx ? { ...x, value: e.target.value } : x)));
                     }}
-                    className={`field !text-xs ${f.value === TBC ? "text-red-700 dark:text-red-400" : ""}`}
+                    className={`field !text-xs ${isUnconfirmedValue(f.value) ? "text-red-700 dark:text-red-400" : ""}`}
                   />
                 </div>
               ))}
-              <BeforeAfter before={shownText} after={finalMessage(analysis, fields, tone)} tone={tone} onToneChange={setTone} />
+              <BeforeAfter before={shownText} after={finalMessage(analysis, fields, tone, outputLang)} tone={tone} onToneChange={setTone} lang={outputLang} />
             </div>
           </div>
         </section>
@@ -1246,7 +1455,7 @@ export default function Home() {
       {analysis && (
         <div
           aria-label="Mobile navigation bar"
-          className="fixed inset-x-0 bottom-0 z-30 flex items-center gap-2 border-t border-zinc-300 bg-white/95 px-3 py-2 backdrop-blur-sm dark:border-zinc-700 dark:bg-zinc-900/95 sm:hidden print:hidden"
+          className="glass-surface glass-overlay fixed inset-x-0 bottom-0 z-30 flex items-center gap-2 !rounded-none border-x-0 border-b-0 px-3 py-2 sm:hidden print:hidden"
         >
           <button
             type="button"
@@ -1261,10 +1470,10 @@ export default function Home() {
             ghost
             getText={() =>
               step === 3
-                ? questionsToText(openQuestions)
+                ? questionsToText(openQuestions, outputLang)
                 : step === 4
-                ? finalMessage(analysis, fields, tone)
-                : briefToText(analysis, fields, outOfScope)
+                ? finalMessage(analysis, fields, tone, outputLang)
+                : briefToText(analysis, fields, outOfScope, outputLang)
             }
           />
           <button
@@ -1279,6 +1488,7 @@ export default function Home() {
           </button>
         </div>
       )}
+      </div>
     </main>
   );
 }

@@ -1,15 +1,21 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { TOPIC_QUESTIONS_BY_LANG, UI_STRINGS, type AppLang } from "@/lib/i18n";
 import { TOPIC_INFO } from "@/lib/topics";
 import type { Item } from "@/lib/types";
 import StatusIcon from "./StatusIcon";
 
-function getClarifyChoices(item: Item): string[] {
-  const fromItem = (item.meanings ?? []).filter((m) => m !== "Not sure");
+function getClarifyChoices(item: Item, lang: AppLang = "en"): string[] {
+  const notSure = UI_STRINGS[lang].notSureLabel;
+  const keep = (x: string) => x !== "Not sure" && x !== notSure;
+  const fromItem = (item.meanings ?? []).filter(keep);
   if (fromItem.length >= 2) return fromItem.slice(0, 4);
-  const fromTopic = (TOPIC_INFO[item.topic]?.options ?? []).filter((o) => o !== "Not sure");
+  const topicOpts = lang === "en" ? TOPIC_INFO[item.topic]?.options : TOPIC_QUESTIONS_BY_LANG[lang][item.topic]?.options;
+  const fromTopic = (topicOpts ?? []).filter(keep);
   if (fromTopic.length >= 2) return fromTopic.slice(0, 4);
-  return ["I will specify exact details", "Keep minimal / core scope only", "Flexible — confirm before starting"];
+  return (TOPIC_INFO[item.topic]?.options ?? ["I will specify exact details", "Keep minimal / core scope only", "Flexible — confirm before starting"])
+    .filter(keep)
+    .slice(0, 4);
 }
 
 /**
@@ -22,13 +28,16 @@ export default function HighlightedText({
   activeId,
   onSelect,
   onClarify,
+  lang = "en",
 }: {
   text: string;
   items: Item[];
   activeId: string | null;
   onSelect: (id: string) => void;
   onClarify?: (item: Item, choice: string) => void;
+  lang?: AppLang;
 }) {
+  const s = UI_STRINGS[lang];
   const [popoverId, setPopoverId] = useState<string | null>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
 
@@ -116,30 +125,30 @@ export default function HighlightedText({
 
   return (
     <div>
-      <p className="whitespace-pre-wrap break-words text-sm leading-7 [overflow-wrap:anywhere]">{pieces}</p>
+      <p className="whitespace-pre-wrap break-words text-[15px] leading-7 [overflow-wrap:anywhere]">{pieces}</p>
       {popoverItem && onClarify && (
         <div
           role="dialog"
           aria-label="Clarify vague wording"
-          className="mt-3 rounded-lg border border-ink bg-white p-3 shadow-md dark:border-ink-pale dark:bg-zinc-900"
+          className="glass-surface mt-3 rounded-2xl p-3"
         >
           <div className="mb-1.5 flex items-center justify-between gap-2">
             <span className="tag tag-unclear">
               <StatusIcon kind="warn" />
-              Vague: &ldquo;{popoverItem.quote}&rdquo;
+              {s.vagueLabel}: &ldquo;{popoverItem.quote}&rdquo;
             </span>
             <button
               type="button"
               onClick={() => closePopover(true)}
               className="min-h-[44px] px-2 text-xs font-bold underline sm:min-h-0"
             >
-              Close
+              {s.closeBtn}
             </button>
           </div>
           <p className="text-xs font-medium">{popoverItem.why || "This phrasing is open to interpretation."}</p>
-          <p className="muted mt-2 text-[11px] font-bold uppercase tracking-wide">Settle with one tap:</p>
+          <p className="muted mt-2 text-[11px] font-bold uppercase tracking-wide">{s.settleOneTap}</p>
           <div className="mt-1.5 flex flex-col gap-1.5 sm:flex-row sm:flex-wrap">
-            {getClarifyChoices(popoverItem).map((choice) => (
+            {getClarifyChoices(popoverItem, lang).map((choice) => (
               <button
                 key={choice}
                 type="button"
@@ -147,7 +156,7 @@ export default function HighlightedText({
                   onClarify(popoverItem, choice);
                   closePopover(true);
                 }}
-                className="min-h-[44px] w-full rounded-full border border-zinc-400 bg-zinc-50 px-3 py-1 text-left text-xs font-bold hover:border-ink dark:border-zinc-600 dark:bg-zinc-950 dark:hover:border-ink-pale sm:min-h-0 sm:w-auto sm:text-center"
+                className="glass-chip min-h-[44px] w-full px-3 py-1 text-left text-xs font-bold sm:min-h-0 sm:w-auto sm:text-center"
               >
                 {choice}
               </button>

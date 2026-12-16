@@ -53,5 +53,5 @@ Return ONLY JSON:
   ]
 }
 
-Rules for "also": list other decisions the answer mentions that are different from the question's own topic (for example the answer to a deadline question also gives a budget). Each quote must be copied word for word from the answer. If there is nothing extra, use an empty list.
-The answer may be English, Hindi, or Hinglish. Write "short" in the same language as the answer.`;
+Rules for "also": scan each answer carefully for ANY concrete decision about OTHER topics besides the question's own topic (for example, an answer to a deadline question that also mentions budget, payment methods, revision rounds, hosting, or specific features). Include one entry per extra topic with an EXACT verbatim quote copied from that answer. Omit vague promises ("I will share later") or restatements of the question's own topic.
+The answer may be English, Hindi/Hinglish, Marathi, Tamil, or Bengali. Write "short" in the same language and script as the answer.`;

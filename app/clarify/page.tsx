@@ -9,7 +9,7 @@ import {
   formatClarifyReply,
   type ClarifyPayload,
 } from "@/lib/clarifyLink";
-import { TYPE_LABEL } from "@/lib/topics";
+import { toAppLang, TYPE_LABEL_BY_LANG, UI_STRINGS } from "@/lib/i18n";
 
 export default function ClarifyClientPage() {
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -73,17 +73,19 @@ export default function ClarifyClientPage() {
     setSkipped((s) => ({ ...s, [qid]: !s[qid] }));
   }
 
+  const lang = toAppLang(payload?.lang);
+  const s = UI_STRINGS[lang];
   const progressPct = total > 0 ? Math.round((handledCount / total) * 100) : 0;
 
   return (
     <main className="mx-auto max-w-3xl px-4 py-4 sm:px-6">
-      <header className="mb-4 flex items-center justify-between gap-3">
+      <header className="glass-nav mb-4 flex items-center justify-between gap-3 px-4 py-2.5">
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">BriefReady</h1>
-            {payload && <span className="tag tag-plain !px-2 !py-0.5 !text-xs">{TYPE_LABEL[payload.projectType]}</span>}
+            {payload && <span className="tag tag-plain !px-2 !py-0.5 !text-xs">{TYPE_LABEL_BY_LANG[lang][payload.projectType]}</span>}
           </div>
-          <p className="muted text-xs sm:text-sm">A few quick questions about your project.</p>
+          <p className="muted text-xs sm:text-sm">{s.clarifyHeaderSub}</p>
         </div>
         <ThemeToggle />
       </header>
@@ -113,7 +115,7 @@ export default function ClarifyClientPage() {
 
           <section className="card" aria-label="Progress">
             <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
-              <span>{handledCount} of {total} done</span>
+              <span>{lang === "en" ? `${handledCount} of ${total} done` : `${handledCount} / ${total} ${s.clarifyProgressDone}`}</span>
               <span>{progressPct}%</span>
             </div>
             <div
@@ -122,7 +124,7 @@ export default function ClarifyClientPage() {
               aria-valuemax={total}
               aria-valuenow={handledCount}
               aria-label="Clarification progress"
-              className="h-2.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800"
+              className="glass-sub h-2.5 w-full overflow-hidden !rounded-full"
             >
               <div
                 className="h-full bg-ink transition-all dark:bg-ink-pale"
@@ -170,10 +172,8 @@ export default function ClarifyClientPage() {
                                 type="button"
                                 aria-pressed={selected}
                                 onClick={() => pickOption(q.id, opt)}
-                                className={`min-h-[44px] rounded-full border px-3.5 py-2 text-xs sm:text-sm ${
-                                  selected
-                                    ? "border-ink bg-ink font-bold text-white dark:border-ink-pale dark:bg-ink-pale dark:text-ink"
-                                    : "border-zinc-400 bg-zinc-50 font-medium text-zinc-700 hover:border-zinc-500 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-300"
+                                className={`min-h-[44px] px-3.5 py-2 text-xs sm:text-sm ${
+                                  selected ? "glass-chip-active" : "glass-chip"
                                 }`}
                               >
                                 {opt}
@@ -202,10 +202,10 @@ export default function ClarifyClientPage() {
           <section className="card space-y-3" aria-label="Your reply to send back">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-base font-extrabold">Your reply</h2>
+                <h2 className="text-base font-extrabold">{s.clarifyYourReply}</h2>
                 <p className="muted text-xs">Send this back so the brief can be finished with your exact answers.</p>
               </div>
-              <CopyButton label="Copy reply" getText={() => replyText} disabled={!replyText} />
+              <CopyButton label={s.clarifyCopyReply} getText={() => replyText} disabled={!replyText} />
             </div>
 
             <textarea
@@ -226,7 +226,7 @@ export default function ClarifyClientPage() {
                 onClick={(e) => { if (!replyText) e.preventDefault(); }}
                 className={`btn-ghost min-h-[44px] ${!replyText ? "pointer-events-none opacity-40" : ""}`}
               >
-                Share via WhatsApp
+                {s.clarifyShareWa}
               </a>
               <a
                 href={replyText ? buildMailtoShareUrl(payload.projectType, replyText) : "#"}
@@ -234,7 +234,7 @@ export default function ClarifyClientPage() {
                 onClick={(e) => { if (!replyText) e.preventDefault(); }}
                 className={`btn-ghost min-h-[44px] ${!replyText ? "pointer-events-none opacity-40" : ""}`}
               >
-                Share via Email
+                {s.clarifyShareMail}
               </a>
             </div>
 

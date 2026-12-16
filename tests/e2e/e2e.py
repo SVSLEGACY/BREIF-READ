@@ -396,6 +396,66 @@ with sync_playwright() as p:
         go(m, n_); check(f"mobile dark: no overflow (step {n_})", no_overflow(m))
     check("mobile: no console errors", not merr, merr)
 
+    # ---------- multilingual: Marathi, Tamil, Bengali + detected language badge
+    lang_cases = [
+        ("Marathi", "मला माझ्या बेकरीसाठी छान आणि साधी 5 पाने असलेली वेबसाइट लवकर हवी आहे, बजेट स्वस्त ठेवा आणि UPI चालेल.", "लवकर", "mr"),
+        ("Tamil", "என் கடைக்கு நவீன மற்றும் எளிமையான 5 பக்கங்கள் இணையதளம் சீக்கிரம் வேண்டும், மலிவான பட்ஜெட் மற்றும் UPI போதும்.", "சீக்கிரம்", "ta"),
+        ("Bengali", "আমার দোকানের জন্য আধুনিক ও সহজ 5 পৃষ্ঠা ওয়েবসাইট তাড়াতাড়ি চাই, কম বাজেট আর UPI রাখবেন।", "তাড়াতাড়ি", "bn"),
+    ]
+    for lname, ltext, lquote, lcode in lang_cases:
+        lfile = os.path.join(TMP, f"{lname.lower()}.txt")
+        with open(lfile, "w", encoding="utf-8") as fh:
+            fh.write(ltext)
+        go(pg, 1)
+        pg.set_input_files("input[type=file]", lfile)
+        pg.wait_for_selector("[data-testid='detected-language']", timeout=5000)
+        badge = pg.inner_text("[data-testid='detected-language']")
+        check(f"{lname}: detected language badge shown", f"({lcode})" in badge, badge)
+        analyse(pg, ltext)
+        invariant(pg, ltext, lname.lower())
+        mark_texts = pg.locator("mark").all_inner_texts()
+        check(f"{lname}: script quote highlighted verbatim", any(lquote in m for m in mark_texts), mark_texts)
+        go(pg, 3)
+        q_texts = pg.locator("li[data-label] p.font-semibold").all_inner_texts()
+        check(f"{lname}: English question quotes original script", any(lquote in q and ("What" in q or "Which" in q) for q in q_texts), q_texts[:3])
+
+    # ---------- interactive language choice: Continue in Marathi vs Continue in English
+    go(pg, 1)
+    pg.click("button:has-text('New request')") if pg.locator("button:has-text('New request')").count() else None
+    mr_prompt = "मला माझ्या बेकरीसाठी छान आणि साधी 5 पानांची वेबसाइट लवकर हवी आहे, बजेट स्वस्त ठेवा आणि UPI चालेल."
+    pg.fill("#request", mr_prompt)
+    pg.wait_for_selector("[aria-label='Language choice']", timeout=5000)
+    check("language choice banner shown for non-English prompt", pg.locator("[aria-label='Language choice'] button:has-text('Continue in Marathi')").is_visible() and pg.locator("[aria-label='Language choice'] button:has-text('Continue in English')").is_visible())
+    pg.click("[aria-label='Language choice'] button:has-text('Continue in Marathi')")
+    check("Continue in Marathi toggles aria-pressed", pg.get_attribute("[aria-label='Language choice'] button:has-text('Continue in Marathi')", "aria-pressed") == "true")
+    pg.click("text=Analyse request")
+    pg.wait_for_selector("[aria-label=Summary]", timeout=15000)
+    check("Marathi mode: Step 2 summary & stepper localized", "काय स्पष्ट करायचे आहे" in pg.inner_text("[aria-label=Summary]") and "तपासणी" in pg.inner_text("nav[aria-label=Steps]"))
+    pg.click("nav[aria-label=Steps] button >> nth=2")
+    pg.wait_for_timeout(150)
+    check("Marathi mode: Step 3 questions & buttons localized", any("तुम्ही" in t for t in pg.locator("li[data-label] p.font-semibold").all_inner_texts()) and pg.locator("button:has-text('माझी उत्तरे वापरा')").is_visible())
+    pg.click("button:has-text('क्लायंट लिंक तयार करा')")
+    pg.wait_for_selector("input[aria-label='Shareable client link']", timeout=5000)
+    mr_link = pg.input_value("input[aria-label='Shareable client link']")
+    c_mr = ctx.new_page()
+    c_mr.goto(mr_link, wait_until="networkidle")
+    c_mr.click("button:has-text('₹25,000 - ₹60,000')")
+    mr_reply = c_mr.input_value("textarea[aria-label='Generated reply text']")
+    check("Marathi mode: /clarify client page localized", "तुमच्या प्रोजेक्टबद्दल" in c_mr.inner_text("header") and "तुमचे उत्तर" in c_mr.inner_text("[aria-label='Your reply to send back']") and "₹25,000 - ₹60,000" in mr_reply)
+    c_mr.close()
+    pg.click("summary:has-text('क्लायंटचे उत्तर आले आहे')")
+    pg.fill("textarea[aria-label='Client reply']", mr_reply)
+    with pg.expect_response(lambda r: "/api/merge" in r.url):
+        pg.click("button:has-text('उत्तर ब्रीफमध्ये जोडा')")
+    pg.wait_for_selector("[aria-label='What changed']", timeout=15000)
+    check("Marathi mode: localized /clarify reply merges deterministically", "₹25,000 - ₹60,000" in pg.inner_text("[aria-label='What changed']"))
+    pg.click("nav[aria-label=Steps] button >> nth=3")
+    pg.wait_for_timeout(150)
+    check("Marathi mode: Step 4 draft & final message localized", "तुमचा ड्राफ्ट ब्रीफ" in pg.inner_text("[aria-label='Draft brief']") and "आधी आणि नंतर" in pg.inner_text("[aria-label='Before and after']"))
+    pg.click("button:has-text('नवीन विनंती')")
+    pg.wait_for_timeout(150)
+    check("New request resets UI back to English", "Analyse request" in pg.inner_text("main"))
+
     # ---------- API
     check("API rejects too-short text", post("/api/analyse", {"text": "hi"})[0] == 400)
     check("API rejects >4000 chars", post("/api/analyse", {"text": "x" * 4001})[0] == 400)

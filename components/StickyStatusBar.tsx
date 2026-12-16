@@ -21,12 +21,12 @@ export default function StickyStatusBar({
   const c = 2 * Math.PI * r;
   const offset = c - (Math.max(0, Math.min(100, clarityPct)) / 100) * c;
   const riskKind = riskLevel === "Low" ? "ok" : riskLevel === "Medium" ? "warn" : "bad";
-  const badgeClass = "tag border-zinc-300 bg-zinc-200/75 text-zinc-950 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100 !px-2 !py-0.5";
+  const badgeClass = "tag tag-plain !px-2 !py-0.5";
 
   return (
     <div
       aria-label="Brief status bar"
-      className="sticky top-0 z-30 mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 dark:border-zinc-800 dark:bg-zinc-900 print:hidden"
+      className="glass-surface glass-overlay sticky top-2 z-30 mb-2 flex flex-wrap items-center gap-2 rounded-2xl px-3.5 py-1.5 print:hidden"
     >
       <div className="flex items-center gap-2">
         <svg aria-hidden="true" viewBox="0 0 32 32" className="h-7 w-7 shrink-0 -rotate-90">

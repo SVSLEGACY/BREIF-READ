@@ -97,13 +97,13 @@ export default function HistoryPanel({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-[1px] print:hidden"
+      className="fixed inset-0 z-50 flex justify-end bg-black/35 backdrop-blur-sm print:hidden"
       role="dialog"
       aria-modal="true"
       aria-label="Draft history"
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
-      <div className="flex h-full w-full max-w-xl flex-col border-l border-zinc-300 bg-white p-4 shadow-xl dark:border-zinc-700 dark:bg-zinc-900">
+      <div className="glass-surface glass-overlay flex h-full w-full max-w-xl flex-col !rounded-none border-l p-4 sm:!rounded-l-2xl">
         <div className="mb-2.5 flex items-center justify-between gap-2 border-b border-zinc-200 pb-2.5 dark:border-zinc-800">
           <div>
             <h2 className="text-lg font-extrabold">History &amp; revisions</h2>
@@ -119,10 +119,8 @@ export default function HistoryPanel({
               role="tab"
               aria-selected={tab === "revisions"}
               onClick={() => setTab("revisions")}
-              className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${
-                tab === "revisions"
-                  ? "border-ink bg-ink text-white dark:border-ink-pale dark:bg-ink-pale dark:text-ink"
-                  : "border-zinc-300 bg-zinc-50 text-zinc-700 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300"
+              className={`px-3 py-1.5 text-xs ${
+                tab === "revisions" ? "glass-chip-active" : "glass-chip"
               }`}
             >
               Revisions &amp; diff ({snapshots.length})
@@ -133,10 +131,8 @@ export default function HistoryPanel({
             role="tab"
             aria-selected={tab === "drafts"}
             onClick={() => setTab("drafts")}
-            className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${
-              tab === "drafts"
-                ? "border-ink bg-ink text-white dark:border-ink-pale dark:bg-ink-pale dark:text-ink"
-                : "border-zinc-300 bg-zinc-50 text-zinc-700 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300"
+            className={`px-3 py-1.5 text-xs ${
+              tab === "drafts" ? "glass-chip-active" : "glass-chip"
             }`}
           >
             Saved drafts ({items.length})
@@ -146,7 +142,7 @@ export default function HistoryPanel({
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
           {tab === "revisions" && hasActiveBrief && (
             <>
-              <div className="rounded-lg border border-zinc-300 bg-zinc-50 p-2.5 dark:border-zinc-700 dark:bg-zinc-950">
+              <div className="glass-sub p-2.5">
                 <p className="mb-1.5 text-xs font-bold">Save a snapshot of your current brief</p>
                 <div className="flex flex-wrap gap-2">
                   <input
@@ -172,7 +168,7 @@ export default function HistoryPanel({
                     const delta = prev ? snap.clarityPct - prev.clarityPct : 0;
                     const deltaLabel = prev ? `${delta >= 0 ? "+" : ""}${delta}%` : "Baseline";
                     return (
-                      <li key={snap.id} className="rounded-lg border border-zinc-300 bg-zinc-50 p-2 text-xs dark:border-zinc-700 dark:bg-zinc-950">
+                      <li key={snap.id} className="glass-sub p-2 text-xs">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="tag border-ink bg-ink text-white dark:border-ink-pale dark:bg-ink-pale dark:text-ink">
                             {idx === 0 ? "Original" : `#${idx + 1}`}
@@ -189,7 +185,7 @@ export default function HistoryPanel({
                 </ol>
               </section>
 
-              <section aria-label="Scope-creep diff" className="rounded-lg border border-zinc-300 bg-zinc-50 p-3 dark:border-zinc-700 dark:bg-zinc-950">
+              <section aria-label="Scope-creep diff" className="glass-sub p-3">
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-xs font-bold uppercase tracking-wide">Scope-creep comparison</h3>
                   {diff && (
@@ -251,7 +247,7 @@ export default function HistoryPanel({
                             <p className="mb-1 font-bold text-green-800 dark:text-green-300">Added ({diff.added.length})</p>
                             <ul className="space-y-1">
                               {diff.added.map((e) => (
-                                <li key={e.key} className="rounded border border-green-600/50 bg-green-50 p-2 dark:border-green-500/50 dark:bg-green-950/60">
+                                <li key={e.key} className="glass-sub-emerald p-2">
                                   <div className="flex flex-wrap items-center gap-1.5">
                                     <span className="font-bold">{e.label}</span>
                                     {e.source && <span className="tag tag-plain">{e.source}</span>}
@@ -269,7 +265,7 @@ export default function HistoryPanel({
                             <p className="mb-1 font-bold text-amber-800 dark:text-amber-300">Changed ({diff.changed.length})</p>
                             <ul className="space-y-1">
                               {diff.changed.map((e) => (
-                                <li key={e.key} className="rounded border border-amber-600/50 bg-amber-50 p-2 dark:border-amber-500/50 dark:bg-amber-950/50">
+                                <li key={e.key} className="notice border-amber-500/50 bg-amber-50/70 p-2 dark:border-amber-500/45 dark:bg-amber-950/45">
                                   <div className="flex flex-wrap items-center gap-1.5">
                                     <span className="font-bold">{e.label}</span>
                                     {e.source && <span className="tag tag-plain">{e.source}</span>}
@@ -287,7 +283,7 @@ export default function HistoryPanel({
                             <p className="mb-1 font-bold text-red-700 dark:text-red-400">Removed ({diff.removed.length})</p>
                             <ul className="space-y-1">
                               {diff.removed.map((e) => (
-                                <li key={e.key} className="rounded border border-red-600/40 bg-red-50 p-2 dark:border-red-500/40 dark:bg-red-950/50">
+                                <li key={e.key} className="notice border-red-500/45 bg-red-50/70 p-2 dark:border-red-500/40 dark:bg-red-950/45">
                                   <span className="font-bold">{e.label}:</span>{" "}
                                   <span className="muted line-through">{e.before}</span>
                                 </li>
@@ -318,10 +314,8 @@ export default function HistoryPanel({
                                   type="button"
                                   aria-pressed={summaryTone === t}
                                   onClick={() => setSummaryTone(t)}
-                                  className={`rounded-full border px-2 py-0.5 text-[11px] ${
-                                    summaryTone === t
-                                      ? "border-ink bg-ink font-bold text-white dark:border-ink-pale dark:bg-ink-pale dark:text-ink"
-                                      : "border-zinc-400 bg-white font-medium text-zinc-600 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-300"
+                                  className={`px-2 py-0.5 text-[11px] ${
+                                    summaryTone === t ? "glass-chip-active" : "glass-chip"
                                   }`}
                                 >
                                   {t === "standard" ? "Standard" : t === "whatsapp" ? "WhatsApp" : "Formal Email"}
@@ -362,7 +356,7 @@ export default function HistoryPanel({
                   return (
                     <div
                       key={item.id}
-                      className={`rounded-lg border p-2.5 ${isCurrent ? "border-ink bg-zinc-100 dark:border-ink-pale dark:bg-zinc-800/70" : "border-zinc-300 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-950"}`}
+                      className={`glass-sub p-2.5 ${isCurrent ? "!border-ink dark:!border-ink-pale" : ""}`}
                     >
                       <div className="mb-1 flex flex-wrap items-center gap-1.5">
                         <span className="tag tag-plain">{TYPE_LABEL[item.projectType]}</span>

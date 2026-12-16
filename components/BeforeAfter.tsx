@@ -1,6 +1,7 @@
 "use client";
 import CopyButton from "./CopyButton";
 import type { FinalTone } from "@/lib/final";
+import { UI_STRINGS, type AppLang } from "@/lib/i18n";
 
 const TONES: { id: FinalTone; label: string }[] = [
   { id: "standard", label: "Standard" },
@@ -10,18 +11,20 @@ const TONES: { id: FinalTone; label: string }[] = [
 
 /** The client's original message next to the clear final message built from the brief. */
 export default function BeforeAfter({
-  before, after, tone, onToneChange,
+  before, after, tone, onToneChange, lang = "en",
 }: {
   before: string;
   after: string;
   tone: FinalTone;
   onToneChange: (t: FinalTone) => void;
+  lang?: AppLang;
 }) {
+  const s = UI_STRINGS[lang];
   return (
     <section className="card flex min-h-0 flex-col print:block" aria-label="Before and after">
       <div className="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-extrabold">Before and after</h2>
-        <CopyButton label="Copy final message" getText={() => after} />
+        <h2 className="text-base font-extrabold">{s.beforeAfterHeading}</h2>
+        <CopyButton label={s.copyFinalBtn} getText={() => after} />
       </div>
       <div className="mb-2 flex shrink-0 flex-wrap items-center gap-1.5 print:hidden" role="group" aria-label="Final message format">
         {TONES.map((t) => {
@@ -32,7 +35,7 @@ export default function BeforeAfter({
               type="button"
               aria-pressed={active}
               onClick={() => onToneChange(t.id)}
-              className={`min-h-[44px] flex-1 rounded-full border px-2.5 py-0.5 text-[11px] sm:min-h-0 sm:flex-none ${active ? "border-ink bg-ink font-bold text-white dark:border-ink-pale dark:bg-ink-pale dark:text-ink" : "border-zinc-400 bg-zinc-50 font-medium text-zinc-500 hover:border-zinc-500 hover:text-zinc-700 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-400 dark:hover:border-zinc-500 dark:hover:text-zinc-200"}`}
+              className={`min-h-[44px] flex-1 px-3 py-1 text-xs sm:min-h-0 sm:flex-none ${active ? "glass-chip-active" : "glass-chip"}`}
             >
               {t.label}
             </button>
@@ -40,16 +43,16 @@ export default function BeforeAfter({
         })}
       </div>
       <div className="grid min-h-0 min-w-0 flex-1 gap-2.5 sm:grid-cols-2">
-        <div className="min-w-0 rounded-lg border border-zinc-300 bg-zinc-50 p-2.5 dark:border-zinc-700 dark:bg-zinc-950 lg:overflow-y-auto print:overflow-visible" aria-label="Before">
-          <h3 className="mb-1 text-[11px] font-bold uppercase tracking-wide">Before: the client&rsquo;s message</h3>
-          <p className="whitespace-pre-wrap break-words text-[13px] leading-relaxed [overflow-wrap:anywhere]">{before}</p>
+        <div className="glass-sub min-w-0 p-3 lg:overflow-y-auto print:overflow-visible" aria-label="Before">
+          <h3 className="mb-1 text-xs font-bold uppercase tracking-wide">{s.beforeLabel}</h3>
+          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed [overflow-wrap:anywhere]">{before}</p>
         </div>
-        <div className="min-w-0 rounded-lg border border-green-600 bg-green-50 p-2.5 dark:border-green-500 dark:bg-green-950 lg:overflow-y-auto print:overflow-visible" aria-label="After">
-          <h3 className="mb-1 text-[11px] font-bold uppercase tracking-wide">After: the clear final message</h3>
-          <p className="whitespace-pre-wrap break-words text-[13px] leading-relaxed [overflow-wrap:anywhere]">{after}</p>
+        <div className="glass-sub-emerald min-w-0 p-3 lg:overflow-y-auto print:overflow-visible" aria-label="After">
+          <h3 className="mb-1 text-xs font-bold uppercase tracking-wide">{s.afterLabel}</h3>
+          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed [overflow-wrap:anywhere]">{after}</p>
         </div>
       </div>
-      <p className="muted mt-2 shrink-0 text-[11px]">Built only from what was stated or answered. Anything marked &ldquo;your answer&rdquo; came from you, not the original message.</p>
+      <p className="muted mt-2 shrink-0 text-xs">Built only from what was stated or answered. Anything marked &ldquo;your answer&rdquo; came from you, not the original message.</p>
     </section>
   );
 }

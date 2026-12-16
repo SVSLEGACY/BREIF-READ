@@ -5,8 +5,8 @@ const config: Config = {
   theme: {
     extend: {
       fontFamily: {
-        sans: ["var(--font-body)", "Segoe UI", "system-ui", "sans-serif"],
-        display: ["var(--font-display)", "Segoe UI", "system-ui", "sans-serif"],
+        sans: ["var(--font-body)", "var(--font-noto-deva)", "var(--font-noto-tamil)", "var(--font-noto-bengali)", "Segoe UI", "system-ui", "sans-serif"],
+        display: ["var(--font-display)", "var(--font-noto-deva)", "var(--font-noto-tamil)", "var(--font-noto-bengali)", "Segoe UI", "system-ui", "sans-serif"],
       },
       colors: {
         // Cool slate neutrals (replaces Tailwind's default zinc) so every screen shares one palette.

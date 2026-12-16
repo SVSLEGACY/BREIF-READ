@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SUPPORTED_LANGS, type AppLang } from "./i18n";
 import { PRIORITY_ORDER } from "./topics";
 import { PROJECT_TYPES, TOPICS, type Priority, type ProjectType, type Question, type Topic } from "./types";
 
@@ -20,6 +21,7 @@ const ClarifyQuestionSchema = z.object({
 export const ClarifyPayloadSchema = z.object({
   v: z.literal(CLARIFY_VERSION),
   projectType: z.enum(PROJECT_TYPES),
+  lang: z.enum(SUPPORTED_LANGS).optional(),
   context: z.string().max(MAX_CONTEXT_LEN).optional(),
   questions: z.array(ClarifyQuestionSchema).min(1).max(MAX_QUESTIONS),
 });
@@ -144,6 +146,7 @@ export async function encodeClarifyLink(
     baseUrl: string;
     projectType: ProjectType;
     questions: Question[];
+    lang?: AppLang;
     context?: string;
     includeContext?: boolean;
   },
@@ -157,6 +160,7 @@ export async function encodeClarifyLink(
     const payload: ClarifyPayload = {
       v: CLARIFY_VERSION,
       projectType: params.projectType,
+      ...(params.lang && params.lang !== "en" ? { lang: params.lang } : {}),
       ...(ctx ? { context: ctx } : {}),
       questions: sorted,
     };

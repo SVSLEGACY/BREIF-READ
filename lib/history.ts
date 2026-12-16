@@ -1,5 +1,6 @@
 import type { BriefField } from "./brief";
 import type { FinalTone } from "./final";
+import type { AppLang } from "./i18n";
 import { sanitizeSnapshots, type BriefSnapshot } from "./snapshots";
 import type { Analysis, ProjectType, Question, Topic } from "./types";
 
@@ -32,6 +33,7 @@ export interface DraftSnapshot {
   mergedReply: string;
   replyTopics: Topic[];
   tone: FinalTone;
+  outputLang?: AppLang;
   snapshots?: BriefSnapshot[];
 }
 

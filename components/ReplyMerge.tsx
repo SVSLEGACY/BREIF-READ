@@ -1,18 +1,22 @@
 "use client";
+import { UI_STRINGS, type AppLang } from "@/lib/i18n";
 import HighlightedText from "./HighlightedText";
 import type { Item } from "@/lib/types";
 
 export default function ReplyMerge({
-  reply, setReply, onMerge, merging, error, changes, mergedReply, replyItems, activeId, onSelect,
+  reply, setReply, onMerge, merging, error, changes, mergedReply, replyItems, activeId, onSelect, lang = "en",
 }: {
   reply: string; setReply: (v: string) => void; onMerge: () => void; merging: boolean; error: string;
-  changes: string[]; mergedReply: string; replyItems: Item[]; activeId: string | null; onSelect: (id: string) => void;
+  changes: string[]; mergedReply: string; replyItems: Item[]; activeId: string | null; onSelect: (id: string) => void; lang?: AppLang;
 }) {
+  const s = UI_STRINGS[lang];
   return (
     <details className="card print:hidden" open={!!mergedReply || undefined}>
-      <summary className="cursor-pointer text-sm font-extrabold">I got the client&rsquo;s reply</summary>
+      <summary className="cursor-pointer text-sm font-extrabold">
+        {s.mergeToggleTitle}
+      </summary>
       <div className="mt-3" aria-label="Client reply section">
-        <p className="muted mb-2 text-xs">Paste it here. Answers become Confirmed (quoted from the reply) and the brief updates.</p>
+        <p className="muted mb-2 text-[13px]">Paste it here. Answers become Confirmed (quoted from the reply) and the brief updates.</p>
         <textarea
           aria-label="Client reply"
           value={reply}
@@ -23,19 +27,19 @@ export default function ReplyMerge({
           className="field resize-none"
         />
         <button type="button" onClick={onMerge} disabled={merging || reply.trim().length < 2} className="btn mt-2">
-          {merging ? "Merging..." : "Merge reply into brief"}
+          {merging ? "Merging..." : s.mergeReplyBtn}
         </button>
         {error && <p role="alert" className="notice mt-2 bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300">{error}</p>}
         {changes.length > 0 && (
           <div className="mt-3" aria-label="What changed">
-            <h3 className="text-xs font-bold uppercase tracking-wide">What changed</h3>
+            <h3 className="text-xs font-bold uppercase tracking-wide">{s.whatChangedHeading}</h3>
             <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm">{changes.map((c, i) => <li key={i} className="break-words">{c}</li>)}</ul>
           </div>
         )}
         {mergedReply && replyItems.length > 0 && (
-          <div className="mt-3 rounded-lg border border-zinc-200 bg-zinc-50 p-2 dark:border-zinc-700 dark:bg-zinc-950" aria-label="Client reply highlighted">
-            <h3 className="mb-1 text-xs font-bold uppercase tracking-wide">Client reply (highlighted)</h3>
-            <HighlightedText text={mergedReply} items={replyItems} activeId={activeId} onSelect={onSelect} />
+          <div className="glass-sub mt-3 p-2.5" aria-label="Client reply highlighted">
+            <h3 className="mb-1 text-xs font-bold uppercase tracking-wide">{s.replyHighlightHeading}</h3>
+            <HighlightedText text={mergedReply} items={replyItems} activeId={activeId} onSelect={onSelect} lang={lang} />
           </div>
         )}
       </div>
