@@ -113,7 +113,7 @@ export default function HighlightedText({
               }
             }
           }}
-          className={`cursor-pointer rounded-sm ${primary.label === "unclear" ? (primary.resolved ? "bg-green-100 text-black dark:bg-green-900/60 dark:text-white" : "mark-unclear") : "mark-confirmed"} ${isActive ? "ring-2 ring-ink dark:ring-ink-pale" : ""}`}
+          className={`cursor-pointer rounded-sm py-0.5 sm:py-0 ${primary.label === "unclear" ? (primary.resolved ? "bg-green-100 text-black dark:bg-green-900/60 dark:text-white" : "mark-unclear") : "mark-confirmed"} ${isActive ? "ring-2 ring-ink dark:ring-ink-pale" : ""}`}
         >
           {text.slice(a, b)}
         </mark>
@@ -132,15 +132,15 @@ export default function HighlightedText({
           aria-label="Clarify vague wording"
           className="glass-surface mt-3 rounded-2xl p-3"
         >
-          <div className="mb-1.5 flex items-center justify-between gap-2">
-            <span className="tag tag-unclear">
+          <div className="mb-1.5 flex items-start justify-between gap-2">
+            <span className="tag tag-unclear min-w-0 break-words">
               <StatusIcon kind="warn" />
-              {s.vagueLabel}: &ldquo;{popoverItem.quote}&rdquo;
+              <span className="break-words">{s.vagueLabel}: &ldquo;{popoverItem.quote}&rdquo;</span>
             </span>
             <button
               type="button"
               onClick={() => closePopover(true)}
-              className="min-h-[44px] px-2 text-xs font-bold underline sm:min-h-0"
+              className="inline-flex min-h-[44px] shrink-0 items-center px-2 text-xs font-bold underline sm:min-h-0"
             >
               {s.closeBtn}
             </button>

@@ -106,13 +106,13 @@ export default function HistoryPanel({
       aria-label="Draft history"
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
-      <div className="glass-surface glass-overlay flex h-full w-full max-w-xl flex-col !rounded-none border-l p-4 sm:!rounded-l-2xl">
+      <div className="glass-surface glass-overlay flex h-[100dvh] w-full max-w-xl flex-col !rounded-none border-l p-3.5 pt-[max(0.875rem,env(safe-area-inset-top))] pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:h-full sm:!rounded-l-2xl sm:p-4">
         <div className="mb-3 flex items-start justify-between gap-2 border-b border-zinc-200/80 pb-3 dark:border-zinc-800">
-          <div>
+          <div className="min-w-0">
             <h2 className="text-lg font-extrabold">History &amp; changes</h2>
             <p className="muted text-xs">Track what changed since the first message, or open a saved brief. Browser-only.</p>
           </div>
-          <button type="button" onClick={onClose} className="btn-ghost btn-sm !px-3 !py-1 !text-xs">Close</button>
+          <button type="button" onClick={onClose} className="btn-ghost btn-sm shrink-0 !px-3 !py-1 !text-xs">Close</button>
         </div>
 
         <div className="mb-3 flex gap-1.5" role="tablist" aria-label="History sections">
@@ -122,7 +122,7 @@ export default function HistoryPanel({
               role="tab"
               aria-selected={tab === "revisions"}
               onClick={() => setTab("revisions")}
-              className={`px-3 py-1.5 text-xs ${tab === "revisions" ? "glass-chip-active" : "glass-chip"}`}
+              className={`min-h-[44px] flex-1 px-2.5 py-1.5 text-xs sm:min-h-0 sm:flex-none sm:px-3 ${tab === "revisions" ? "glass-chip-active" : "glass-chip"}`}
             >
               Changes &amp; versions ({snapshots.length})
             </button>
@@ -132,7 +132,7 @@ export default function HistoryPanel({
             role="tab"
             aria-selected={tab === "drafts"}
             onClick={() => setTab("drafts")}
-            className={`px-3 py-1.5 text-xs ${tab === "drafts" ? "glass-chip-active" : "glass-chip"}`}
+            className={`min-h-[44px] flex-1 px-2.5 py-1.5 text-xs sm:min-h-0 sm:flex-none sm:px-3 ${tab === "drafts" ? "glass-chip-active" : "glass-chip"}`}
           >
             Saved briefs ({items.length})
           </button>
@@ -166,7 +166,7 @@ export default function HistoryPanel({
                         aria-label="Compare from snapshot"
                         value={Math.min(fromIdx, snapshots.length - 1)}
                         onChange={(e) => setFromIdx(Number(e.target.value))}
-                        className="field !py-1.5 !text-xs"
+                        className="field min-h-[44px] !py-1.5 text-base sm:min-h-0 sm:!text-xs"
                       >
                         {snapshots.map((s, i) => (
                           <option key={s.id} value={i}>
@@ -180,7 +180,7 @@ export default function HistoryPanel({
                         aria-label="Compare to snapshot"
                         value={Math.min(toIdx, snapshots.length - 1)}
                         onChange={(e) => setToIdx(Number(e.target.value))}
-                        className="field !py-1.5 !text-xs"
+                        className="field min-h-[44px] !py-1.5 text-base sm:min-h-0 sm:!text-xs"
                       >
                         {snapshots.map((s, i) => (
                           <option key={s.id} value={i}>
@@ -264,15 +264,15 @@ export default function HistoryPanel({
                         {hasDiffChanges && (
                           <div className="border-t border-zinc-200/80 pt-2.5 dark:border-zinc-800">
                             <p className="mb-1.5 text-[11px] font-bold">Share this change update with the client:</p>
-                            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex flex-wrap gap-1" role="group" aria-label="Change summary tone">
+                            <div className="mb-2 flex flex-col gap-2 sm:mb-1.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                              <div className="flex flex-wrap gap-1.5 sm:gap-1" role="group" aria-label="Change summary tone">
                                 {(["standard", "whatsapp", "email"] as const).map((t) => (
                                   <button
                                     key={t}
                                     type="button"
                                     aria-pressed={summaryTone === t}
                                     onClick={() => setSummaryTone(t)}
-                                    className={`px-2.5 py-0.5 text-[11px] ${
+                                    className={`min-h-[44px] flex-1 whitespace-nowrap px-2.5 py-1 text-[11px] sm:min-h-0 sm:flex-none sm:py-0.5 ${
                                       summaryTone === t ? "glass-chip-active" : "glass-chip"
                                     }`}
                                   >
@@ -287,7 +287,7 @@ export default function HistoryPanel({
                               aria-label="Change summary preview"
                               value={summaryText}
                               rows={Math.max(3, Math.min(8, summaryText.split("\n").length + 1))}
-                              className="field resize-none !text-xs"
+                              className="field resize-none text-base sm:!text-xs"
                             />
                           </div>
                         )}
@@ -301,7 +301,7 @@ export default function HistoryPanel({
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <h3 className="text-sm font-extrabold">Saved versions ({snapshots.length}/20)</h3>
                 </div>
-                <div className="mb-3 flex flex-wrap gap-2">
+                <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
                   <input
                     type="text"
                     value={note}
@@ -310,9 +310,9 @@ export default function HistoryPanel({
                     maxLength={120}
                     placeholder="Add note to save current version (e.g. After client call)"
                     aria-label="Snapshot note"
-                    className="field min-w-[180px] flex-1 !py-1.5 !text-xs"
+                    className="field min-h-[44px] w-full min-w-0 flex-1 !py-1.5 text-base sm:min-h-0 sm:w-auto sm:min-w-[180px] sm:!text-xs"
                   />
-                  <button type="button" onClick={submitSnapshot} className="btn btn-sm">
+                  <button type="button" onClick={submitSnapshot} className="btn btn-sm w-full sm:w-auto">
                     Save snapshot
                   </button>
                 </div>
@@ -375,7 +375,7 @@ export default function HistoryPanel({
                         <button
                           type="button"
                           onClick={() => onDelete(item.id)}
-                          className="ml-auto text-xs font-bold text-red-700 underline dark:text-red-400"
+                          className="ml-auto inline-flex min-h-[44px] items-center px-2 text-xs font-bold text-red-700 underline dark:text-red-400 sm:min-h-0 sm:px-0"
                         >
                           Remove
                         </button>
@@ -387,7 +387,7 @@ export default function HistoryPanel({
 
               {items.length > 0 && (
                 <div className="border-t border-zinc-200 pt-2.5 text-right dark:border-zinc-800">
-                  <button type="button" onClick={onClear} className="text-xs font-bold text-red-700 underline dark:text-red-400">
+                  <button type="button" onClick={onClear} className="inline-flex min-h-[44px] items-center px-2 text-xs font-bold text-red-700 underline dark:text-red-400 sm:min-h-0 sm:px-0">
                     Clear all history
                   </button>
                 </div>

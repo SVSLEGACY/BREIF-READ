@@ -35,7 +35,7 @@ export default function BeforeAfter({
               type="button"
               aria-pressed={active}
               onClick={() => onToneChange(t.id)}
-              className={`min-h-[44px] flex-1 px-3 py-1 text-xs sm:min-h-0 sm:flex-none ${active ? "glass-chip-active" : "glass-chip"}`}
+              className={`min-h-[44px] flex-1 whitespace-nowrap px-2 py-1 text-xs sm:min-h-0 sm:flex-none sm:px-3 ${active ? "glass-chip-active" : "glass-chip"}`}
             >
               {t.label}
             </button>

@@ -21,7 +21,11 @@ export const metadata: Metadata = {
   title: "BriefReady: turn a vague request into a clear brief",
   description: "Paste a project request. See what is confirmed, what is unclear and what is missing, then copy a draft brief and client questions.",
 };
-export const viewport: Viewport = { width: "device-width", initialScale: 1 };
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+};
 
 // Runs before the page paints so there is no flash: saved choice first, otherwise the device setting.
 const THEME_SCRIPT = `try{var t=localStorage.getItem('theme');if(t==='dark'||(!t&&window.matchMedia('(prefers-color-scheme: dark)').matches))document.documentElement.classList.add('dark')}catch(e){}`;
@@ -30,7 +34,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" suppressHydrationWarning>
       <head><script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} /></head>
-      <body className={`${body.variable} ${display.variable} ${notoDeva.variable} ${notoTamil.variable} ${notoBengali.variable} relative min-h-screen font-sans`}>
+      <body className={`${body.variable} ${display.variable} ${notoDeva.variable} ${notoTamil.variable} ${notoBengali.variable} relative min-h-[100dvh] font-sans`}>
         <div aria-hidden="true" className="liquid-backdrop pointer-events-none fixed inset-0 -z-10 overflow-hidden print:hidden">
           <div className="liquid-blob liquid-blob-1" />
           <div className="liquid-blob liquid-blob-2" />

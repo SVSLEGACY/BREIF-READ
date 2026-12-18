@@ -14,19 +14,20 @@ export default function Stepper({
           const enabled = n === 1 || unlocked;
           const current = step === n;
           return (
-            <li key={n} className="flex flex-1 items-center gap-1.5 sm:gap-2">
+            <li key={n} className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
               <button
                 type="button"
                 onClick={() => enabled && onGo(n)}
                 disabled={!enabled}
                 aria-current={current ? "step" : undefined}
-                className={`flex min-h-[44px] w-full items-center justify-center gap-1 rounded-xl border px-1.5 py-1.5 text-xs font-bold transition-all disabled:opacity-40 sm:min-h-0 sm:gap-2 sm:text-sm ${
+                className={`flex min-h-[48px] w-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl border px-1 py-1.5 text-center text-[11px] font-bold leading-tight transition-all disabled:opacity-40 sm:min-h-0 sm:flex-row sm:gap-2 sm:px-2 sm:text-sm ${
                   current
                     ? "border-ink bg-ink text-white shadow-md dark:border-ink-pale dark:bg-ink-pale dark:text-ink"
                     : "glass-surface text-zinc-800 hover:border-white/80 dark:text-zinc-100"
                 }`}
               >
-                <span className="text-[11px]">{n}</span> {labels[i]}
+                <span className="text-[10px] opacity-80 sm:text-[11px]">{n}</span>{" "}
+                <span className="max-w-full break-words">{labels[i]}</span>
               </button>
               {i < 3 && <span aria-hidden className="muted hidden sm:inline">&rsaquo;</span>}
             </li>

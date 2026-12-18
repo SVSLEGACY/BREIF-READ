@@ -78,11 +78,11 @@ export default function ClarifyClientPage() {
   const progressPct = total > 0 ? Math.round((handledCount / total) * 100) : 0;
 
   return (
-    <main className="mx-auto max-w-3xl px-4 py-4 sm:px-6">
-      <header className="glass-nav mb-4 flex items-center justify-between gap-3 px-4 py-2.5">
-        <div>
+    <main className="mx-auto max-w-3xl px-3 py-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4">
+      <header className="glass-nav mb-4 flex items-center justify-between gap-1.5 px-2.5 py-2.5 sm:gap-3 sm:px-4">
+        <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">BriefReady</h1>
+            <h1 className="whitespace-nowrap text-lg font-extrabold tracking-tight sm:text-3xl">BriefReady</h1>
             {payload && <span className="tag tag-plain !px-2 !py-0.5 !text-xs">{TYPE_LABEL_BY_LANG[lang][payload.projectType]}</span>}
           </div>
           <p className="muted text-xs sm:text-sm">{s.clarifyHeaderSub}</p>
@@ -163,7 +163,7 @@ export default function ClarifyClientPage() {
                   {!isSkipped && (
                     <>
                       {q.options && q.options.length > 0 && (
-                        <div className="mt-2.5 flex flex-wrap gap-2" role="group" aria-label={`Suggested options for question ${idx + 1}`}>
+                        <div className="mt-2.5 flex flex-col gap-2 sm:flex-row sm:flex-wrap" role="group" aria-label={`Suggested options for question ${idx + 1}`}>
                           {q.options.map((opt) => {
                             const selected = ans === opt;
                             return (
@@ -172,7 +172,7 @@ export default function ClarifyClientPage() {
                                 type="button"
                                 aria-pressed={selected}
                                 onClick={() => pickOption(q.id, opt)}
-                                className={`min-h-[44px] px-3.5 py-2 text-xs sm:text-sm ${
+                                className={`min-h-[44px] w-full whitespace-normal break-words px-3.5 py-2 text-left text-xs leading-snug sm:w-auto sm:text-center sm:text-sm ${
                                   selected ? "glass-chip-active" : "glass-chip"
                                 }`}
                               >
@@ -190,7 +190,7 @@ export default function ClarifyClientPage() {
                         rows={2}
                         maxLength={500}
                         placeholder="Type your answer here..."
-                        className="field mt-2.5 min-h-[44px] resize-none"
+                        className="field mt-2.5 min-h-[44px] resize-none text-base sm:text-[15.5px]"
                       />
                     </>
                   )}
@@ -200,7 +200,7 @@ export default function ClarifyClientPage() {
           </ol>
 
           <section className="card space-y-3" aria-label="Your reply to send back">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-col items-stretch justify-between gap-2 sm:flex-row sm:flex-wrap sm:items-center">
               <div>
                 <h2 className="text-base font-extrabold">{s.clarifyYourReply}</h2>
                 <p className="muted text-xs">Send this back so the brief can be finished with your exact answers.</p>
@@ -214,17 +214,17 @@ export default function ClarifyClientPage() {
               value={replyText}
               rows={Math.max(3, Math.min(10, replyText.split("\n").length + 1))}
               placeholder="Answer at least one question above to generate your reply."
-              className="field resize-none text-xs sm:text-sm"
+              className="field resize-none text-sm"
             />
 
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
               <a
                 href={replyText ? buildWhatsAppShareUrl(replyText) : "#"}
                 target={replyText ? "_blank" : undefined}
                 rel={replyText ? "noopener noreferrer" : undefined}
                 aria-disabled={!replyText}
                 onClick={(e) => { if (!replyText) e.preventDefault(); }}
-                className={`btn-ghost min-h-[44px] ${!replyText ? "pointer-events-none opacity-40" : ""}`}
+                className={`btn-ghost min-h-[44px] w-full sm:w-auto ${!replyText ? "pointer-events-none opacity-40" : ""}`}
               >
                 {s.clarifyShareWa}
               </a>
@@ -232,7 +232,7 @@ export default function ClarifyClientPage() {
                 href={replyText ? buildMailtoShareUrl(payload.projectType, replyText) : "#"}
                 aria-disabled={!replyText}
                 onClick={(e) => { if (!replyText) e.preventDefault(); }}
-                className={`btn-ghost min-h-[44px] ${!replyText ? "pointer-events-none opacity-40" : ""}`}
+                className={`btn-ghost min-h-[44px] w-full sm:w-auto ${!replyText ? "pointer-events-none opacity-40" : ""}`}
               >
                 {s.clarifyShareMail}
               </a>

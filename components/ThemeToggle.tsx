@@ -23,7 +23,7 @@ export default function ThemeToggle() {
   }
 
   return (
-    <button type="button" onClick={toggle} aria-pressed={dark} aria-label="Dark mode" className="btn-ghost !px-3 !py-1.5 !text-xs">
+    <button type="button" onClick={toggle} aria-pressed={dark} aria-label="Dark mode" className="btn-ghost shrink-0 whitespace-nowrap !px-2.5 !py-1.5 !text-xs sm:!px-3">
       {dark ? "Light mode" : "Dark mode"}
     </button>
   );

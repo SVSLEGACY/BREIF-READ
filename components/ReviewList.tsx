@@ -10,7 +10,7 @@ function Row({ i, active, onSelect, lang = "en" }: { i: Item; active: boolean; o
   const notSure = s.notSureLabel;
   return (
     <li>
-      <button type="button" onClick={() => onSelect(i.id)} className={`row min-h-[44px] sm:min-h-0 ${active ? "row-active" : ""} ${i.resolved ? "opacity-60" : ""}`}>
+      <button type="button" onClick={() => onSelect(i.id)} className={`row min-h-[44px] break-words sm:min-h-0 ${active ? "row-active" : ""} ${i.resolved ? "opacity-60" : ""}`}>
         <span className={`tag mr-2 tag-${i.label}`}><StatusIcon kind={kind} />{title}</span>
         {i.origin === "reply" && <span className="tag tag-plain mr-2">{lang === "en" ? "Client reply" : s.clientReplyTag}</span>}
         {i.resolved && <span className="tag tag-plain mr-2">{s.answeredTag}</span>}
@@ -49,7 +49,7 @@ export default function ReviewList({
         <ul className="space-y-1.5">{missing.map((i) => <Row key={i.id} i={i} active={activeId === i.id} onSelect={onSelect} lang={lang} />)}</ul>
       </section>
       <details aria-label="Already clear">
-        <summary className="cursor-pointer text-[13px] font-bold">{s.alreadyClear} ({confirmed.length})</summary>
+        <summary className="flex min-h-[44px] cursor-pointer items-center text-[13px] font-bold sm:min-h-0">{s.alreadyClear} ({confirmed.length})</summary>
         <ul className="mt-1.5 space-y-1">{confirmed.map((i) => <Row key={i.id} i={i} active={activeId === i.id} onSelect={onSelect} lang={lang} />)}</ul>
       </details>
     </div>

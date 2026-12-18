@@ -19,9 +19,16 @@ export default function AutoTextarea(props: TextareaHTMLAttributes<HTMLTextAreaE
   useEffect(() => {
     const el = ref.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => syncHeight());
+    let rafId = 0;
+    const ro = new ResizeObserver(() => {
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => syncHeight());
+    });
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
   }, []);
 
   return <textarea ref={ref} rows={1} {...props} className={`${props.className ?? ""} resize-none overflow-hidden`} />;

@@ -35,29 +35,29 @@ export default function AskClient({
         </p>
       </div>
 
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
         <CopyButton label={s.copyEmailBtn} getText={getEmail} disabled={openCount === 0} />
         <CopyButton label={s.copyChatBtn} getText={getChat} ghost disabled={openCount === 0} />
       </div>
 
       <div className="border-t border-zinc-200 pt-2.5 dark:border-zinc-800">
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="mb-2 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <button
             type="button"
             onClick={() => { void onCreateLink(includeContext); }}
             disabled={openCount === 0}
-            className="btn-ghost btn-sm"
+            className="btn-ghost btn-sm w-full sm:w-auto"
           >
             {s.createLinkBtn}
           </button>
           {hasContext && (
-            <label className="flex cursor-pointer items-center gap-1.5 text-xs">
+            <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-xs sm:min-h-0 sm:gap-1.5">
               <input
                 type="checkbox"
                 checked={includeContext}
                 disabled={openCount === 0}
                 onChange={(e) => setIncludeContext(e.target.checked)}
-                className="h-3.5 w-3.5 accent-ink dark:accent-ink-pale"
+                className="h-4 w-4 accent-ink dark:accent-ink-pale sm:h-3.5 sm:w-3.5"
               />
               <span>Include short context</span>
             </label>
@@ -66,14 +66,14 @@ export default function AskClient({
 
         {linkResult && (
           <div className="space-y-1.5" aria-label="Client clarification link">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
               <input
                 type="text"
                 readOnly
                 value={linkResult.url}
                 aria-label="Shareable client link"
                 onFocus={(e) => e.currentTarget.select()}
-                className="field !py-1 !text-xs"
+                className="field min-h-[44px] !py-1.5 text-base sm:min-h-0 sm:!py-1 sm:!text-xs"
               />
               <CopyButton label="Copy link" getText={() => linkResult.url} />
             </div>

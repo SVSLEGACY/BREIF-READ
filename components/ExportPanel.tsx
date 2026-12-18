@@ -20,14 +20,14 @@ export default function ExportPanel({
   return (
     <section className="card print:hidden" aria-label="Export">
       <h2 className="mb-2 text-sm font-extrabold">{s.shareHeading}</h2>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
         <CopyButton label={s.copyScopeBtn} ghost getText={getScope} />
       </div>
-      <details className="mt-3">
-        <summary className="cursor-pointer text-xs font-bold">More options</summary>
-        <div className="mt-2 flex flex-wrap gap-2">
-          <button type="button" onClick={download} className="btn-ghost !px-3 !py-1.5 !text-xs">Download brief (.md)</button>
-          <button type="button" onClick={() => window.print()} className="btn-ghost !px-3 !py-1.5 !text-xs">Print / Save as PDF</button>
+      <details className="mt-2.5 sm:mt-3">
+        <summary className="flex min-h-[44px] cursor-pointer items-center text-xs font-bold sm:min-h-0">More options</summary>
+        <div className="mt-1.5 flex flex-col gap-2 sm:mt-2 sm:flex-row sm:flex-wrap">
+          <button type="button" onClick={download} className="btn-ghost w-full !px-3 !py-1.5 !text-xs sm:w-auto">Download brief (.md)</button>
+          <button type="button" onClick={() => window.print()} className="btn-ghost w-full !px-3 !py-1.5 !text-xs sm:w-auto">Print / Save as PDF</button>
         </div>
       </details>
     </section>

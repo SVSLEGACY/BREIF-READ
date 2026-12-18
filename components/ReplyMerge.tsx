@@ -12,7 +12,7 @@ export default function ReplyMerge({
   const s = UI_STRINGS[lang];
   return (
     <details className="card print:hidden" open={!!mergedReply || undefined}>
-      <summary className="cursor-pointer text-sm font-extrabold">
+      <summary className="flex min-h-[44px] cursor-pointer items-center text-sm font-extrabold sm:min-h-0">
         {s.mergeToggleTitle}
       </summary>
       <div className="mt-3" aria-label="Client reply section">
@@ -26,7 +26,7 @@ export default function ReplyMerge({
           placeholder="Example: Deadline is 20 January. Budget is Rs 25,000. Minimal style please."
           className="field resize-none"
         />
-        <button type="button" onClick={onMerge} disabled={merging || reply.trim().length < 2} className="btn mt-2">
+        <button type="button" onClick={onMerge} disabled={merging || reply.trim().length < 2} className="btn mt-2 w-full sm:w-auto">
           {merging ? "Merging..." : s.mergeReplyBtn}
         </button>
         {error && <p role="alert" className="notice mt-2 bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300">{error}</p>}

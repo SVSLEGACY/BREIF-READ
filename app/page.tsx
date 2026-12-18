@@ -1102,31 +1102,33 @@ export default function Home() {
       }
     : { confirmed: 0, unclear: 0, missing: 0 };
   const stepNav = (back: { label: string; to: Step }, next?: { label: string; to: Step }) => (
-    <div className="flex items-center justify-between gap-2 print:hidden">
-      <button type="button" onClick={() => goToStep(back.to)} className="btn-ghost">{back.label}</button>
-      {next && <button type="button" onClick={() => goToStep(next.to)} className="btn">{next.label}</button>}
+    <div className="flex flex-wrap items-center justify-between gap-2 sm:flex-nowrap print:hidden">
+      <button type="button" onClick={() => goToStep(back.to)} className="btn-ghost flex-1 sm:flex-none">{back.label}</button>
+      {next && <button type="button" onClick={() => goToStep(next.to)} className="btn flex-1 sm:flex-none">{next.label}</button>}
     </div>
   );
 
   return (
-    <main className={`mx-auto max-w-7xl px-4 py-2 sm:px-6 ${analysis ? "pb-20 sm:pb-2" : ""}`}>
+    <main className={`mx-auto max-w-7xl px-3 py-2 sm:px-6 ${analysis ? "pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:pb-4" : "pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:pb-4"}`}>
       {toast && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-16 right-4 z-50 rounded-lg border border-ink bg-ink px-3 py-2 text-xs font-bold text-white shadow-lg dark:border-ink-pale dark:bg-ink-pale dark:text-ink sm:bottom-4 print:hidden"
+          className={`fixed inset-x-3 z-50 rounded-lg border border-ink bg-ink px-3 py-2 text-center text-xs font-bold text-white shadow-lg dark:border-ink-pale dark:bg-ink-pale dark:text-ink sm:inset-x-auto sm:bottom-4 sm:right-4 sm:text-left print:hidden ${
+            analysis ? "bottom-[calc(4.75rem+env(safe-area-inset-bottom))]" : "bottom-[max(1rem,env(safe-area-inset-bottom))]"
+          }`}
         >
           {toast}
         </div>
       )}
-      <header className="glass-nav mb-2.5 flex flex-wrap items-center justify-between gap-3 px-4 py-2 print:mb-2 print:border-0 print:px-0 print:py-0">
-        <div className="flex flex-wrap items-baseline gap-x-3">
-          <h1 className="text-2xl font-extrabold leading-tight tracking-tight sm:text-3xl">BriefReady</h1>
+      <header className="glass-nav mb-2.5 flex items-center justify-between gap-1.5 px-2.5 py-2 sm:gap-3 sm:px-4 print:mb-2 print:border-0 print:px-0 print:py-0">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
+          <h1 className="whitespace-nowrap text-lg font-extrabold leading-tight tracking-tight sm:text-3xl">BriefReady</h1>
           <p className="muted hidden text-xs sm:inline sm:text-sm print:hidden">Turn a vague client request into a clear brief.</p>
           <p className="hidden text-sm print:block">Project brief (draft). Fields marked &ldquo;To be confirmed&rdquo; were not stated in the request.</p>
         </div>
-        <div className="flex items-center gap-2 print:hidden">
-          <button type="button" onClick={() => setHistoryOpen(true)} className="btn-ghost btn-sm">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2 print:hidden">
+          <button type="button" onClick={() => setHistoryOpen(true)} className="btn-ghost btn-sm whitespace-nowrap !px-2.5 sm:!px-3">
             History{history.length ? ` (${history.length})` : ""}
           </button>
           <ThemeToggle />
@@ -1179,7 +1181,7 @@ export default function Home() {
             <div
               role="region"
               aria-label="Quick start guide"
-              className="glass-sub mb-3 flex flex-wrap items-start justify-between gap-2 p-3 text-[13px]"
+              className="glass-sub mb-3 flex flex-col items-stretch justify-between gap-2 p-3 text-[13px] sm:flex-row sm:items-start"
             >
               <div>
                 <p className="font-bold">How this works:</p>
@@ -1187,14 +1189,14 @@ export default function Home() {
                   Paste what the client wrote. BriefReady marks the vague parts in yellow. Answer the questions yourself or send them to your client, then copy the finished brief.
                 </p>
               </div>
-              <button type="button" onClick={dismissWalkthrough} className="btn-ghost btn-sm">Got it</button>
+              <button type="button" onClick={dismissWalkthrough} className="btn-ghost btn-sm w-full shrink-0 sm:w-auto">Got it</button>
             </div>
           )}
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="mb-3 flex flex-col items-stretch justify-between gap-2 sm:flex-row sm:flex-wrap sm:items-center">
             <label htmlFor="request" className="text-[15px] font-bold">Paste the client&rsquo;s request</label>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="grid grid-cols-2 items-stretch gap-2 sm:flex sm:flex-wrap sm:items-center">
               {detectedLang && (
-                <span data-testid="detected-language" className="tag tag-plain !px-2 !py-0.5 !text-[11px]">
+                <span data-testid="detected-language" className="tag tag-plain col-span-2 justify-self-start !px-2 !py-0.5 !text-[11px] sm:col-span-1">
                   Language: {detectedLang.name} ({detectedLang.code})
                 </span>
               )}
@@ -1214,7 +1216,7 @@ export default function Home() {
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={loading || extracting || recording}
-                className="btn-ghost btn-sm"
+                className="btn-ghost btn-sm px-2.5 text-center leading-tight sm:px-3"
               >
                 {extracting ? "Reading file..." : "Upload screenshot / PDF"}
               </button>
@@ -1224,15 +1226,15 @@ export default function Home() {
                   onClick={() => { void startVoiceRecording(); }}
                   disabled={loading || extracting}
                   aria-label="Record voice note"
-                  className="btn-ghost btn-sm gap-1.5"
+                  className="btn-ghost btn-sm gap-1.5 px-2.5 sm:px-3"
                 >
-                  <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8">
+                  <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8">
                     <path strokeLinecap="round" strokeLinejoin="round" d="M10 3a2.5 2.5 0 0 0-2.5 2.5v4a2.5 2.5 0 0 0 5 0v-4A2.5 2.5 0 0 0 10 3Zm-5 6.5a5 5 0 0 0 10 0M10 14.5v2.5m-2.5 0h5" />
                   </svg>
                   <span>Record voice</span>
                 </button>
               ) : (
-                <div className="flex items-center gap-1.5" role="status" aria-live="polite">
+                <div className="col-span-2 grid grid-cols-[1fr_auto] items-center gap-1.5 sm:flex" role="status" aria-live="polite">
                   <button
                     type="button"
                     onClick={() => stopVoiceRecording(false)}
@@ -1324,17 +1326,17 @@ export default function Home() {
               );
             })()}
           </div>
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+          <div className="mt-3.5 flex flex-col items-stretch justify-between gap-2.5 sm:mt-4 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2">
             <div className="flex items-center gap-2">
-              <label htmlFor="ptype" className="text-[13px] font-bold">Project type</label>
-              <select id="ptype" value={type} onChange={(e) => setType(e.target.value as ProjectType | "auto")} className="field !w-auto">
+              <label htmlFor="ptype" className="shrink-0 text-[13px] font-bold">Project type</label>
+              <select id="ptype" value={type} onChange={(e) => setType(e.target.value as ProjectType | "auto")} className="field min-h-[44px] flex-1 sm:min-h-0 sm:!w-auto sm:flex-none">
                 <option value="auto">Auto-detect</option>
                 {Object.entries(TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button type="button" onClick={loadSample} disabled={loading || extracting || recording} className="btn-ghost">Try a sample request</button>
-              <button type="button" onClick={run} disabled={loading || extracting || recording || text.trim().length < 5} className="btn">
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+              <button type="button" onClick={loadSample} disabled={loading || extracting || recording} className="btn-ghost w-full sm:w-auto">Try a sample request</button>
+              <button type="button" onClick={run} disabled={loading || extracting || recording || text.trim().length < 5} className="btn w-full sm:w-auto">
                 {loading ? "Analysing..." : "Analyse request"}
               </button>
             </div>
@@ -1343,7 +1345,7 @@ export default function Home() {
             <div
               role="region"
               aria-label="Language choice"
-              className="glass-sub mt-3 flex flex-wrap items-center justify-between gap-2 p-3 text-[13px]"
+              className="glass-sub mt-3 flex flex-col items-stretch justify-between gap-2.5 p-3 text-[13px] sm:flex-row sm:flex-wrap sm:items-center"
             >
               <div>
                 <p className="font-bold">
@@ -1353,12 +1355,12 @@ export default function Home() {
                   Would you like the review, follow-up questions, and final brief in {LANG_LABELS[detectedPromptLang].english} or in English?
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
                 <button
                   type="button"
                   aria-pressed={outputLang === detectedPromptLang}
                   onClick={() => setOutputLang(detectedPromptLang)}
-                  className={`min-h-[44px] rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors sm:min-h-0 ${
+                  className={`min-h-[44px] w-full rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors sm:min-h-0 sm:w-auto ${
                     outputLang === detectedPromptLang
                       ? "border-ink bg-ink text-white dark:border-ink-pale dark:bg-ink-pale dark:text-ink"
                       : "btn-ghost !py-1.5 !text-xs"
@@ -1370,7 +1372,7 @@ export default function Home() {
                   type="button"
                   aria-pressed={outputLang === "en"}
                   onClick={() => setOutputLang("en")}
-                  className={`min-h-[44px] rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors sm:min-h-0 ${
+                  className={`min-h-[44px] w-full rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors sm:min-h-0 sm:w-auto ${
                     outputLang === "en"
                       ? "border-ink bg-ink text-white dark:border-ink-pale dark:bg-ink-pale dark:text-ink"
                       : "btn-ghost !py-1.5 !text-xs"
@@ -1411,7 +1413,7 @@ export default function Home() {
           )}
         </section>
 
-        <section id="features" aria-label="Core capabilities" className="mt-5 grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 print:hidden">
+        <section id="features" aria-label="Core capabilities" className="mt-4 grid grid-cols-1 gap-2.5 sm:mt-5 sm:grid-cols-2 sm:gap-3.5 lg:grid-cols-3 print:hidden">
           <article className="glass-feature">
             <div className="mb-2 inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/60 bg-white/70 text-ink dark:border-white/20 dark:bg-white/10 dark:text-ink-pale">
               <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8">
@@ -1496,7 +1498,7 @@ export default function Home() {
               <h2 className="mr-1 text-sm font-extrabold sm:text-base">{ui.reviewHeading}</h2>
               <span className="tag tag-plain !px-2 !py-0.5 !text-xs">{TYPE_LABEL_BY_LANG[outputLang][analysis.projectType]}</span>
               {visible.flags.length > 0 && (
-                <button type="button" onClick={() => setShowFlags(!showFlags)} className="ml-auto text-xs font-bold underline" aria-expanded={showFlags}>
+                <button type="button" onClick={() => setShowFlags(!showFlags)} className="ml-auto inline-flex min-h-[44px] items-center px-1 text-xs font-bold underline sm:min-h-0 sm:px-0" aria-expanded={showFlags}>
                   {showFlags ? "Hide conflicts" : `Show conflicts (${visible.flags.length})`}
                 </button>
               )}
@@ -1555,8 +1557,8 @@ export default function Home() {
                   lang={outputLang}
                 />
               </div>
-              <div className="mt-2.5 flex shrink-0 flex-wrap items-center gap-2 border-t border-zinc-200 pt-2.5 dark:border-zinc-800">
-                <button type="button" onClick={applyTyped} disabled={applying || !questions.some((q) => (typed[q.id] ?? "").trim())} className="btn">
+              <div className="mt-2.5 flex shrink-0 flex-col gap-2 border-t border-zinc-200 pt-2.5 dark:border-zinc-800 sm:flex-row sm:flex-wrap sm:items-center">
+                <button type="button" onClick={applyTyped} disabled={applying || !questions.some((q) => (typed[q.id] ?? "").trim())} className="btn w-full sm:w-auto">
                   {applying ? "Tidying..." : ui.useTypedBtn}
                 </button>
                 <CopyButton label={ui.copyQuestionsBtn} ghost getText={() => questionsToText(openQuestions, outputLang)} disabled={openQuestions.length === 0} />
@@ -1606,11 +1608,11 @@ export default function Home() {
         >
           <div className="grid min-w-0 gap-3 lg:grid-cols-12 print:block">
             <section className="card flex min-w-0 flex-col lg:col-span-7 lg:h-[calc(100vh-250px)] lg:min-h-[280px] print:h-auto print:overflow-visible" aria-label="Draft brief">
-              <div className="mb-2.5 flex shrink-0 flex-wrap items-center justify-between gap-2">
+              <div className="mb-2.5 flex shrink-0 flex-col items-start gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
                 <h2 className="text-base font-extrabold">{ui.draftHeading}</h2>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button type="button" onClick={undoBrief} disabled={!undoStack.length} className="btn-link" title="Undo (Ctrl+Z)">Undo</button>
-                  <button type="button" onClick={redoBrief} disabled={!redoStack.length} className="btn-link" title="Redo (Ctrl+Shift+Z)">Redo</button>
+                <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto">
+                  <button type="button" onClick={undoBrief} disabled={!undoStack.length} className="btn-link px-2 sm:px-1" title="Undo (Ctrl+Z)">Undo</button>
+                  <button type="button" onClick={redoBrief} disabled={!redoStack.length} className="btn-link px-2 sm:px-1" title="Redo (Ctrl+Shift+Z)">Redo</button>
                   <button type="button" onClick={() => saveManualSnapshot()} className="btn-ghost btn-sm print:hidden">
                     {snapshotFeedback || ui.saveSnapshotBtn}
                   </button>
@@ -1618,7 +1620,7 @@ export default function Home() {
                 </div>
               </div>
               <div className="min-h-0 flex-1 space-y-3 lg:overflow-y-auto lg:pr-1 print:overflow-visible">
-                <div className="grid gap-2 sm:grid-cols-2">
+                <div className="grid gap-2.5 sm:grid-cols-2 sm:gap-2">
                   {fields.map((f, idx) => (
                     <div key={f.key}>
                       <label htmlFor={`f-${f.key}`} className="mb-0.5 block text-[13px] font-bold">{f.label}</label>
@@ -1629,14 +1631,14 @@ export default function Home() {
                           pushUndoSnapshot();
                           setFields(fields.map((x, j) => (j === idx ? { ...x, value: e.target.value } : x)));
                         }}
-                        className={`field !text-sm !leading-snug ${isUnconfirmedValue(f.value) ? "text-red-700 dark:text-red-400" : ""}`}
+                        className={`field min-h-[44px] text-base !leading-snug sm:min-h-0 sm:!text-sm ${isUnconfirmedValue(f.value) ? "text-red-700 dark:text-red-400" : ""}`}
                       />
                       {f.note && <p className="muted text-xs">{f.note}</p>}
                     </div>
                   ))}
                 </div>
                 <div>
-                  <div className="mb-1 flex items-center justify-between gap-2">
+                  <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-sm font-extrabold">{ui.checklistHeading}</h3>
                     <CopyButton label={ui.copyChecklistBtn} ghost getText={() => `${ui.checklistHeading.toUpperCase()}\n${effectiveChecklist}`} />
                   </div>
@@ -1648,7 +1650,7 @@ export default function Home() {
                       setChecklist(e.target.value);
                       setChecklistEdited(true);
                     }}
-                    className="field min-h-[76px] !text-[13px] !leading-snug"
+                    className="field min-h-[76px] text-base !leading-snug sm:!text-[13px]"
                   />
                 </div>
                 <div>
@@ -1663,7 +1665,7 @@ export default function Home() {
                             setOutOfScopeEdited(false);
                             setCustomOutOfScope("");
                           }}
-                          className="text-xs font-bold underline"
+                          className="inline-flex min-h-[44px] items-center px-1 text-xs font-bold underline sm:min-h-0"
                         >
                           Reset
                         </button>
@@ -1679,7 +1681,7 @@ export default function Home() {
                       setCustomOutOfScope(e.target.value);
                       setOutOfScopeEdited(true);
                     }}
-                    className="field min-h-[76px] !text-[13px] !leading-snug"
+                    className="field min-h-[76px] text-base !leading-snug sm:!text-[13px]"
                   />
                   <p className="muted mt-1 text-[11px]">Auto-filled from unresolved &ldquo;{TBC_BY_LANG[outputLang]}&rdquo; items and flagged scope conflicts.</p>
                 </div>
@@ -1705,9 +1707,9 @@ export default function Home() {
               </div>
             </div>
           </div>
-          <div className="flex items-center justify-between gap-2 print:hidden">
-            <button type="button" onClick={() => goToStep(3)} className="btn-ghost">{ui.backClarifyBtn}</button>
-            <button type="button" onClick={startFresh} className="btn">{ui.newRequestBtn}</button>
+          <div className="flex flex-wrap items-center justify-between gap-2 sm:flex-nowrap print:hidden">
+            <button type="button" onClick={() => goToStep(3)} className="btn-ghost flex-1 sm:flex-none">{ui.backClarifyBtn}</button>
+            <button type="button" onClick={startFresh} className="btn flex-1 sm:flex-none">{ui.newRequestBtn}</button>
           </div>
         </div>
       )}
@@ -1795,7 +1797,7 @@ export default function Home() {
       {analysis && (
         <div
           aria-label="Mobile navigation bar"
-          className="glass-surface glass-overlay fixed inset-x-0 bottom-0 z-30 flex items-center gap-2 !rounded-none border-x-0 border-b-0 px-3 py-2 sm:hidden print:hidden"
+          className="glass-surface glass-overlay fixed inset-x-0 bottom-0 z-30 flex items-center gap-2 !rounded-none border-x-0 border-b-0 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:hidden print:hidden"
         >
           <button
             type="button"

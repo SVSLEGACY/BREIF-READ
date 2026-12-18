@@ -33,11 +33,11 @@ export default function QuestionsPanel({
               <span className={`tag ${q.priority === "High" ? "border-ink bg-ink text-white dark:border-ink-pale dark:bg-ink-pale dark:text-ink" : "tag-plain"}`}>{q.priority}</span>
               <span className={`tag tag-${label}`}><StatusIcon kind={label === "missing" ? "bad" : "warn"} />{label === "missing" ? s.missingTag : s.unclearTag}</span>
               {answered && <span className="tag tag-confirmed"><StatusIcon kind="ok" />{s.answeredTag}</span>}
-              {answered && <button type="button" onClick={() => onClear(q)} className="ml-auto min-h-[44px] px-2 text-xs font-bold underline sm:min-h-0">{s.clearAnswerBtn}</button>}
+              {answered && <button type="button" onClick={() => onClear(q)} className="ml-auto inline-flex min-h-[44px] items-center px-2 text-xs font-bold underline sm:min-h-0">{s.clearAnswerBtn}</button>}
             </div>
-            <p className="mt-1.5 text-[15px] font-semibold leading-snug">{q.question}</p>
+            <p className="mt-1.5 break-words text-[15px] font-semibold leading-snug">{q.question}</p>
             {q.options && (
-              <div className="mt-1.5 flex flex-col gap-1.5 sm:flex-row sm:flex-wrap" role="group" aria-label={`Answers for question ${idx + 1}`}>
+              <div className="mt-2 flex flex-col gap-1.5 sm:mt-1.5 sm:flex-row sm:flex-wrap" role="group" aria-label={`Answers for question ${idx + 1}`}>
                 {q.options.map((o) => {
                   const on = ans === o;
                   return (
@@ -46,7 +46,7 @@ export default function QuestionsPanel({
                       type="button"
                       aria-pressed={on}
                       onClick={() => onPick(q, o)}
-                      className={`min-h-[44px] w-full px-3 py-1 text-left text-[13px] sm:min-h-0 sm:w-auto sm:px-3 sm:py-1 sm:text-center ${on ? "glass-chip-active" : "glass-chip"}`}
+                      className={`min-h-[44px] w-full whitespace-normal break-words px-3.5 py-2 text-left text-[13px] leading-snug sm:min-h-0 sm:w-auto sm:px-3 sm:py-1 sm:text-center ${on ? "glass-chip-active" : "glass-chip"}`}
                     >
                       {o}
                     </button>
@@ -65,7 +65,7 @@ export default function QuestionsPanel({
                 onChange={(e) => onType(q, e.target.value)}
                 maxLength={500}
                 placeholder={s.typeOwnPlaceholder}
-                className="field mt-1.5"
+                className="field mt-1.5 min-h-[44px] sm:min-h-0"
               />
             )}
           </li>
